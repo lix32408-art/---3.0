@@ -17,6 +17,10 @@ src/
 │   ├── api/
 │   │   ├── extract-entities/
 │   │   │   └── route.ts        # 实体识别 API（SSE 流式）
+│   │   ├── fetch-content/
+│   │   │   └── route.ts        # URL 链接内容抓取 API
+│   │   ├── upload-file/
+│   │   │   └── route.ts        # 文件上传解析 API（TXT/PDF/DOC）
 │   ├── globals.css              # 全局样式
 │   ├── layout.tsx               # 根布局
 │   ├── page.tsx                 # 主页面
@@ -34,8 +38,22 @@ src/
 - **模型**: `doubao-seed-2-0-lite-260215`（temperature=0.1）
 - **System Prompt**: 包含完整的文字标注规范3.0规则
 
-### 2. 前端页面
-- 左侧输入区：文本编辑器 + 标注规则摘要
+### 2. URL 内容抓取 API (`/api/fetch-content`)
+- **方法**: POST
+- **输入**: `{ "url": "文章链接" }`
+- **输出**: `{ "title": "...", "content": "...", "url": "..." }`
+- **依赖**: FetchClient (coze-coding-dev-sdk)
+
+### 3. 文件上传解析 API (`/api/upload-file`)
+- **方法**: POST (FormData)
+- **输入**: `file` 字段（支持 .txt, .pdf, .doc, .docx）
+- **输出**: `{ "filename": "...", "content": "...", "title": "..." }`
+- **处理**:
+  - .txt: 前端直接读取
+  - .pdf/.doc/.docx: 上传后端，通过 FetchClient data URI 解析
+
+### 4. 前端页面
+- 左侧输入区：三种输入模式切换（粘贴文本 / 输入链接 / 上传文件）+ 标注规则摘要
 - 右侧结果区：流式输出 → 实体分组展示 → 关系列表 → 关键信息（摘要+标签）
 - 实体类型颜色映射：人物(玫瑰红)、地点(翠绿)、机构(紫)、时间(琥珀)、文化(青蓝)、事件(橙红)、建筑(石板灰)
 
