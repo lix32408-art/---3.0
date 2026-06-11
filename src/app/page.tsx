@@ -1,32 +1,405 @@
-import type { Metadata } from 'next';
-import Image from 'next/image';
+"use client";
 
-export const metadata: Metadata = {
-  title: '扣子编程 - AI 开发伙伴',
-  description: '扣子编程，你的 AI 开发伙伴已就位',
+import { useState, useRef, useCallback, useEffect } from "react";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Loader2, Sparkles, AlertCircle } from "lucide-react";
+
+const ENTITY_COLORS: Record<string, string> = {
+  人物: "bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-900/30 dark:text-rose-300",
+  地点: "bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-900/30 dark:text-emerald-300",
+  机构: "bg-violet-100 text-violet-700 border-violet-300 dark:bg-violet-900/30 dark:text-violet-300",
+  时间: "bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/30 dark:text-amber-300",
+  文化: "bg-blue-100 text-blue-700 border-blue-300 dark:bg-blue-900/30 dark:text-blue-300",
+  事件: "bg-orange-100 text-orange-700 border-orange-300 dark:bg-orange-900/30 dark:text-orange-300",
+  建筑: "bg-slate-200 text-slate-700 border-slate-400 dark:bg-slate-800 dark:text-slate-300",
 };
 
+const TAG_COLORS: Record<string, string> = {
+  历史沿革: "bg-stone-100 text-stone-700",
+  人物事迹: "bg-rose-50 text-rose-600",
+  教育文化: "bg-indigo-50 text-indigo-600",
+  建筑园林: "bg-sky-50 text-sky-600",
+  文学艺术: "bg-pink-50 text-pink-600",
+  戏曲民俗: "bg-fuchsia-50 text-fuchsia-600",
+  宗族信仰: "bg-purple-50 text-purple-600",
+  城市发展: "bg-teal-50 text-teal-600",
+  文化景观: "bg-cyan-50 text-cyan-600",
+  文化基因: "bg-lime-50 text-lime-600",
+};
+
+interface Entity {
+  name: string;
+  type: string;
+}
+
+interface Relation {
+  subject: string;
+  relation: string;
+  object: string;
+}
+
+interface ResultData {
+  entities: Entity[];
+  relations: Relation[];
+  summary: string;
+  tags: string[];
+}
+
 export default function Home() {
+  const [inputText, setInputText] = useState("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rawOutput, setRawOutput] = useState("");
+  const [result, setResult] = useState<ResultData | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const handleAnalyze = useCallback(async () => {
+    if (!inputText.trim()) return;
+
+    setIsAnalyzing(true);
+    setError(null);
+    setRawOutput("");
+    setResult(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const response = await fetch("/api/extract-entities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: inputText }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.error || "请求失败");
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("无法获取响应流");
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let accumulatedOutput = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            const data = line.slice(6).trim();
+            if (!data) continue;
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.content) {
+                accumulatedOutput += parsed.content;
+                setRawOutput(accumulatedOutput);
+              } else if (parsed.type === "complete" && parsed.parsed) {
+                setResult(parsed.parsed);
+                accumulatedOutput = "";
+              } else if (parsed.type === "error") {
+                setError(parsed.message || "分析出错");
+              }
+            } catch {
+              // Skip invalid JSON
+            }
+          }
+        }
+      }
+
+      // After streaming completes, try to parse accumulated output for JSON
+      if (accumulatedOutput) {
+        tryExtractJson(accumulatedOutput);
+      }
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name !== "AbortError") {
+        setError(err.message);
+      }
+    } finally {
+      setIsAnalyzing(false);
+      abortRef.current = null;
+    }
+  }, [inputText]);
+
+  // Try to extract JSON from raw output when streaming ends
+  useEffect(() => {
+    if (!isAnalyzing && rawOutput && !result) {
+      tryExtractJson(rawOutput);
+    }
+  }, [isAnalyzing, rawOutput, result]);
+
+  function tryExtractJson(text: string) {
+    try {
+      const jsonStart = text.indexOf("{");
+      const jsonEnd = text.lastIndexOf("}");
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        const jsonStr = text.slice(jsonStart, jsonEnd + 1);
+        const parsed = JSON.parse(jsonStr);
+        if (parsed.entities || parsed.summary) {
+          setResult(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const groupedEntities = result?.entities?.reduce<Record<string, Entity[]>>(
+    (acc, entity) => {
+      if (!acc[entity.type]) acc[entity.type] = [];
+      acc[entity.type].push(entity);
+      return acc;
+    },
+    {}
+  ) ?? {};
+
+  const entityTypeOrder = ["人物", "地点", "机构", "时间", "文化", "事件", "建筑"];
+
   return (
-    <div className="flex h-full items-center justify-center bg-background text-foreground transition-colors duration-300 dark:bg-background dark:text-foreground overflow-hidden min-h-screen">
-      {/* 主容器 */}
-      <main className="flex w-full h-full max-w-3xl flex-col items-center justify-center px-16 py-32 sm:items-center">
-        <div className="flex flex-col items-center justify-between gap-4">
-           <Image
-            src="https://lf-coze-web-cdn.coze.cn/obj/eden-cn/lm-lgvj/ljhwZthlaukjlkulzlp/coze-coding/icon/coze-coding.gif"
-            alt="扣子编程 Logo"
-            width={156}
-            height={130}
-          />
-          <div>
-            <div className="flex flex-col items-center gap-2 text-center sm:items-center sm:text-center">
-              <h1 className="max-w-xl text-base font-semibold leading-tight tracking-tight text-foreground dark:text-foreground">
-                应用开发中
-              </h1>
-              <p className="max-w-2xl text-sm leading-8 text-muted-foreground dark:text-muted-foreground">
-                请稍后，页面即将呈现
-              </p>
-            </div>
+    <div className="min-h-screen" style={{ backgroundColor: "#F9F6F0" }}>
+      {/* Header */}
+      <header className="border-b px-6 py-4" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
+        <div className="max-w-7xl mx-auto flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: "#4A3728" }}>
+            <Sparkles className="w-4 h-4 text-[#C9A87C]" />
+          </div>
+          <h1 className="text-lg font-semibold" style={{ color: "#4A3728" }}>
+            文章实体识别工具
+          </h1>
+          <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: "#E8DDD0", color: "#8B7355" }}>
+            文字标注规范 3.0
+          </span>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+          {/* Input Panel */}
+          <div className="lg:col-span-2">
+            <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
+                  输入文本
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <Textarea
+                  placeholder="粘贴待分析的文章文本（支持地方志、族谱、碑刻、古籍文献等）..."
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  className="min-h-[320px] resize-y text-sm leading-relaxed"
+                  style={{
+                    backgroundColor: "#F9F6F0",
+                    borderColor: "#D4C5B0",
+                    color: "#2C2416",
+                  }}
+                  disabled={isAnalyzing}
+                />
+                <div className="flex items-center justify-between">
+                  <span className="text-xs" style={{ color: "#8B7355" }}>
+                    {inputText.length} / 10000 字
+                  </span>
+                  <Button
+                    onClick={handleAnalyze}
+                    disabled={isAnalyzing || !inputText.trim()}
+                    className="text-sm font-medium"
+                    style={{
+                      backgroundColor: "#4A3728",
+                      color: "#F9F6F0",
+                    }}
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        分析中...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="mr-2 h-4 w-4" />
+                        开始分析
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                {/* Annotation rules summary */}
+                <details className="text-xs" style={{ color: "#8B7355" }}>
+                  <summary className="cursor-pointer font-medium">查看标注规则摘要</summary>
+                  <div className="mt-2 space-y-1 pl-2 border-l-2" style={{ borderColor: "#C9A87C" }}>
+                    <p><strong>实体类型：</strong>人物、地点、机构、时间、文化、事件、建筑</p>
+                    <p><strong>标注原则：</strong>最小标注、完整名称、唯一标注、客观标注</p>
+                    <p><strong>语义标签：</strong>历史沿革、人物事迹、教育文化、建筑园林、文学艺术、戏曲民俗、宗族信仰、城市发展、文化景观、文化基因</p>
+                  </div>
+                </details>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Result Panel */}
+          <div className="lg:col-span-3 space-y-4">
+            {/* Error */}
+            {error && (
+              <Card className="border-red-200 bg-red-50">
+                <CardContent className="flex items-center gap-2 py-3 text-red-700 text-sm">
+                  <AlertCircle className="w-4 h-4" />
+                  {error}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Streaming Raw Output */}
+            {isAnalyzing && rawOutput && (
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
+                    正在分析...
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: "#4A3728" }}>
+                    {rawOutput}
+                    <span className="animate-pulse">▌</span>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Entities Display */}
+            {result && result.entities && result.entities.length > 0 && (
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
+                    实体识别
+                    <Badge variant="secondary" className="ml-1 text-xs">
+                      {result.entities.length} 个
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ScrollArea className="max-h-[280px]">
+                    <div className="space-y-4">
+                      {entityTypeOrder.map((type) => {
+                        const entities = groupedEntities[type];
+                        if (!entities || entities.length === 0) return null;
+                        return (
+                          <div key={type}>
+                            <h4 className="text-xs font-medium mb-2" style={{ color: "#8B7355" }}>
+                              {type}
+                              <span className="ml-1.5">({entities.length})</span>
+                            </h4>
+                            <div className="flex flex-wrap gap-1.5">
+                              {entities.map((entity, i) => (
+                                <Badge
+                                  key={`${entity.name}-${i}`}
+                                  variant="outline"
+                                  className={`text-xs px-2 py-0.5 ${ENTITY_COLORS[type] || ""}`}
+                                >
+                                  {entity.name}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Relations Display */}
+            {result && result.relations && result.relations.length > 0 && (
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
+                    关系抽取
+                    <Badge variant="secondary" className="ml-1 text-xs">
+                      {result.relations.length} 条
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ScrollArea className="max-h-[200px]">
+                    <div className="space-y-1.5">
+                      {result.relations.map((rel, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center gap-2 text-sm py-1 px-2 rounded"
+                          style={{ backgroundColor: "#F9F6F0" }}
+                        >
+                          <span className="font-medium" style={{ color: "#4A3728" }}>{rel.subject}</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#E8DDD0", color: "#6B5B4B" }}>
+                            {rel.relation}
+                          </span>
+                          <span className="font-medium" style={{ color: "#4A3728" }}>{rel.object}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Key Info Display */}
+            {result && (result.summary || (result.tags && result.tags.length > 0)) && (
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
+                    关键信息
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {result.summary && (
+                    <div>
+                      <h4 className="text-xs font-medium mb-1" style={{ color: "#8B7355" }}>摘要</h4>
+                      <p className="text-sm leading-relaxed" style={{ color: "#2C2416" }}>{result.summary}</p>
+                    </div>
+                  )}
+                  {result.tags && result.tags.length > 0 && (
+                    <div>
+                      <h4 className="text-xs font-medium mb-1.5" style={{ color: "#8B7355" }}>语义标签</h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {result.tags.map((tag, i) => (
+                          <Badge
+                            key={i}
+                            variant="secondary"
+                            className={`text-xs px-2 py-0.5 ${TAG_COLORS[tag] || "bg-gray-100 text-gray-600"}`}
+                          >
+                            {tag}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Empty State */}
+            {!result && !isAnalyzing && !error && (
+              <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-center">
+                <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ backgroundColor: "#F0EBE0" }}>
+                  <Sparkles className="w-7 h-7" style={{ color: "#C9A87C" }} />
+                </div>
+                <h3 className="text-base font-medium mb-1" style={{ color: "#4A3728" }}>
+                  等待分析
+                </h3>
+                <p className="text-sm max-w-xs" style={{ color: "#8B7355" }}>
+                  在左侧粘贴文章文本，点击"开始分析"，AI 将自动识别实体、抽取关系并生成关键信息
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </main>
