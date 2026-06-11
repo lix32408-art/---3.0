@@ -208,8 +208,14 @@ export default function Home() {
       });
 
       if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.error || "请求失败");
+        let errMsg = "请求失败";
+        try {
+          const errData = await response.json();
+          if (errData.error) errMsg = errData.error;
+        } catch {
+          // ignore parse error
+        }
+        throw new Error(errMsg);
       }
 
       const reader = response.body?.getReader();
