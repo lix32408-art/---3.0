@@ -2,18 +2,36 @@ import { NextRequest, NextResponse } from "next/server";
 import { FetchClient, Config, HeaderUtils } from "coze-coding-dev-sdk";
 import fs from "fs";
 import path from "path";
-
-const ALLOWED_TYPES = [
-  "text/plain",
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-];
+import { execFile } from "child_process";
 
 const ALLOWED_EXTENSIONS = [".txt", ".pdf", ".doc", ".docx"];
 
+async function extractPdfText(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "node",
+      [
+        path.join(process.cwd(), "scripts", "extract-pdf.mjs"),
+        filePath,
+      ],
+      {
+        timeout: 30000,
+        maxBuffer: 10 * 1024 * 1024,
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          reject(new Error(stderr || error.message));
+          return;
+        }
+        resolve(stdout.trim());
+      }
+    );
+  });
+}
+
 export async function POST(request: NextRequest) {
-  let tempFilePath: string | null = null;
+  let savedPublicPath: string | null = null;
+  const publicDir = path.join(process.cwd(), "public", "uploads");
 
   try {
     const formData = await request.formData();
@@ -23,7 +41,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "请上传文件" }, { status: 400 });
     }
 
-    // Validate file type
     const ext = path.extname(file.name).toLowerCase();
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       return NextResponse.json(
@@ -32,16 +49,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Save file to temp directory
-    const tempDir = "/tmp/uploads";
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true });
+    if (!fs.existsSync(publicDir)) {
+      fs.mkdirSync(publicDir, { recursive: true });
     }
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // For .txt files, just read the text directly
+    // For .txt files, read directly
     if (ext === ".txt") {
       const content = buffer.toString("utf-8");
       return NextResponse.json({
@@ -51,54 +66,89 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // For PDF/Office files, use FetchClient with data URI
-    tempFilePath = path.join(tempDir, `${Date.now()}-${file.name}`);
-    fs.writeFileSync(tempFilePath, buffer);
+    // For PDF: use child process to extract text (bypasses webpack bundling)
+    if (ext === ".pdf") {
+      const tempDir = "/tmp/uploads";
+      if (!fs.existsSync(tempDir)) {
+        fs.mkdirSync(tempDir, { recursive: true });
+      }
 
-    const base64Data = buffer.toString("base64");
-    const mimeType = ext === ".pdf" ? "application/pdf" : 
-                     ext === ".doc" ? "application/msword" :
-                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    const dataUri = `data:${mimeType};base64,${base64Data}`;
+      const tempFile = path.join(tempDir, `${Date.now()}-${file.name}`);
+      fs.writeFileSync(tempFile, buffer);
 
-    const customHeaders = HeaderUtils.extractForwardHeaders(request.headers);
-    const config = new Config();
-    const client = new FetchClient(config, customHeaders);
+      try {
+        const textContent = await extractPdfText(tempFile);
+        if (textContent.length > 0) {
+          return NextResponse.json({
+            filename: file.name,
+            content: textContent,
+            title: file.name.replace(/\.[^/.]+$/, ""),
+          });
+        }
+      } finally {
+        // Clean up temp file
+        if (fs.existsSync(tempFile)) {
+          try {
+            fs.unlinkSync(tempFile);
+          } catch { /* ignore */ }
+        }
+      }
 
-    const response = await client.fetch(dataUri);
-
-    if (response.status_code !== 0) {
       return NextResponse.json(
-        { error: response.status_message || "无法解析文件内容" },
+        { error: "未能从 PDF 文件中提取到文字内容，请确认文件包含文字" },
         { status: 400 }
       );
     }
 
-    const textContent = response.content
-      .filter((item) => item.type === "text")
-      .map((item) => item.text)
-      .join("\n");
+    // For DOC/DOCX: try FetchClient via public URL
+    const uniqueName = `${Date.now()}-${file.name}`;
+    savedPublicPath = path.join(publicDir, uniqueName);
+    fs.writeFileSync(savedPublicPath, buffer);
 
-    if (!textContent || textContent.trim().length === 0) {
-      return NextResponse.json(
-        { error: "未能从文件中提取到有效的文本内容" },
-        { status: 400 }
-      );
+    const publicDomain = process.env.COZE_PROJECT_DOMAIN_DEFAULT || "";
+    if (publicDomain) {
+      try {
+        const fileUrl = `${publicDomain}/uploads/${encodeURIComponent(uniqueName)}`;
+        const customHeaders = HeaderUtils.extractForwardHeaders(request.headers);
+        const config = new Config();
+        const client = new FetchClient(config, customHeaders);
+
+        const response = await client.fetch(fileUrl);
+
+        if (response.status_code === 0) {
+          const textContent = response.content
+            .filter((item) => item.type === "text")
+            .map((item) => item.text)
+            .join("\n");
+
+          if (textContent && textContent.trim().length > 0) {
+            return NextResponse.json({
+              filename: file.name,
+              content: textContent,
+              title: response.title || file.name.replace(/\.[^/.]+$/, ""),
+            });
+          }
+        }
+      } catch {
+        // Fall through
+      }
     }
 
-    return NextResponse.json({
-      filename: file.name,
-      content: textContent,
-      title: response.title || file.name.replace(/\.[^/.]+$/, ""),
-    });
+    return NextResponse.json(
+      {
+        error:
+          "无法解析该文件内容。请确认文件未损坏且包含文字内容。提示：您也可以将文件内容直接复制粘贴到「粘贴文本」模式中。",
+      },
+      { status: 400 }
+    );
   } catch (error) {
     console.error("Upload file error:", error);
-    return NextResponse.json({ error: "处理文件时出错" }, { status: 500 });
+    const message = error instanceof Error ? error.message : "处理文件时出错";
+    return NextResponse.json({ error: message }, { status: 500 });
   } finally {
-    // Clean up temp file
-    if (tempFilePath && fs.existsSync(tempFilePath)) {
+    if (savedPublicPath && fs.existsSync(savedPublicPath)) {
       try {
-        fs.unlinkSync(tempFilePath);
+        fs.unlinkSync(savedPublicPath);
       } catch {
         // ignore cleanup errors
       }
