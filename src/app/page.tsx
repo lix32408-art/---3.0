@@ -41,6 +41,41 @@ const TAG_COLORS: Record<string, string> = {
   文化基因: "bg-lime-50 text-lime-600",
 };
 
+function exportResult(result: ResultData | null, rawOutput: string) {
+  const exportData: Record<string, unknown> = {};
+  
+  // Try to parse rawOutput as JSON if no structured result
+  if (result) {
+    exportData.entities = result.entities || [];
+    exportData.relations = result.relations || [];
+    exportData.summary = result.summary || "";
+    exportData.tags = result.tags || [];
+  } else {
+    // Try to extract JSON from raw output
+    try {
+      const jsonStart = rawOutput.indexOf("{");
+      const jsonEnd = rawOutput.lastIndexOf("}");
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        const parsed = JSON.parse(rawOutput.slice(jsonStart, jsonEnd + 1));
+        exportData.entities = parsed.entities || [];
+        exportData.relations = parsed.relations || [];
+        exportData.summary = parsed.summary || "";
+        exportData.tags = parsed.tags || [];
+      }
+    } catch {
+      exportData.rawOutput = rawOutput;
+    }
+  }
+
+  const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `实体识别结果_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 type InputMode = "text" | "url" | "file";
 
 interface Entity {
@@ -555,18 +590,35 @@ export default function Home() {
               </Card>
             )}
 
-            {/* Streaming Raw Output */}
-            {isAnalyzing && rawOutput && (
+            {/* Export Button */}
+            {(result || rawOutput) && (
+              <div className="flex justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => exportResult(result, rawOutput)}
+                  className="text-xs gap-1.5"
+                  style={{ borderColor: "#D4C5B0", color: "#4A3728" }}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  导出为 JSON
+                </Button>
+              </div>
+            )}
+
+            {/* Raw Output (streaming + completed) - always show until result is parsed */}
+            {rawOutput && !result && (
               <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
-                    正在分析...
+                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
+                    {isAnalyzing ? "正在分析..." : "分析完成"}
+                    {isAnalyzing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: "#4A3728" }}>
                     {rawOutput}
-                    <span className="animate-pulse">▌</span>
+                    {isAnalyzing && <span className="animate-pulse">▌</span>}
                   </div>
                 </CardContent>
               </Card>
@@ -684,7 +736,7 @@ export default function Home() {
             )}
 
             {/* Empty State */}
-            {!result && !isAnalyzing && !error && (
+            {!rawOutput && !result && !isAnalyzing && !error && (
               <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-center">
                 <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ backgroundColor: "#F0EBE0" }}>
                   <Sparkles className="w-7 h-7" style={{ color: "#C9A87C" }} />
