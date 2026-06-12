@@ -48,8 +48,12 @@ function exportResult(result: ResultData | null, rawOutput: string) {
   if (result) {
     exportData.entities = result.entities || [];
     exportData.relations = result.relations || [];
-    exportData.summary = result.summary || "";
-    exportData.tags = result.tags || [];
+    exportData.summaries = result.summaries || [];
+    // Also include old format for backward compat
+    if (result.summary) {
+      exportData.summary = result.summary;
+      exportData.tags = result.tags;
+    }
   } else {
     // Try to extract JSON from raw output
     try {
@@ -59,8 +63,11 @@ function exportResult(result: ResultData | null, rawOutput: string) {
         const parsed = JSON.parse(rawOutput.slice(jsonStart, jsonEnd + 1));
         exportData.entities = parsed.entities || [];
         exportData.relations = parsed.relations || [];
-        exportData.summary = parsed.summary || "";
-        exportData.tags = parsed.tags || [];
+        exportData.summaries = parsed.summaries || [];
+        const summariesArr = exportData.summaries as SummaryItem[];
+        if (!summariesArr.length && parsed.summary) {
+          exportData.summaries = [{ summary: parsed.summary, tags: parsed.tags || [] }];
+        }
       }
     } catch {
       exportData.rawOutput = rawOutput;
@@ -89,11 +96,17 @@ interface Relation {
   object: string;
 }
 
+interface SummaryItem {
+  summary: string;
+  tags: string[];
+}
+
 interface ResultData {
   entities: Entity[];
   relations: Relation[];
-  summary: string;
-  tags: string[];
+  summary?: string;
+  tags?: string[];
+  summaries?: SummaryItem[];
 }
 
 export default function Home() {
@@ -316,7 +329,7 @@ export default function Home() {
       if (jsonStart !== -1 && jsonEnd !== -1) {
         const jsonStr = text.slice(jsonStart, jsonEnd + 1);
         const parsed = JSON.parse(jsonStr);
-        if (parsed.entities || parsed.summary) {
+        if (parsed.entities || parsed.summaries || parsed.summary) {
           setResult(parsed);
         }
       }
@@ -700,37 +713,59 @@ export default function Home() {
               </Card>
             )}
 
-            {/* Key Info Display */}
-            {result && (result.summary || (result.tags && result.tags.length > 0)) && (
+            {/* Key Info Display - Multi-section */}
+            {result && (result.summaries?.length || result.summary) && (
               <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
-                    关键信息
+                    关键信息（{result.summaries?.length || 1}条摘要）
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  {result.summary && (
+                <CardContent className="space-y-4">
+                  {result.summaries && result.summaries.length > 0 ? (
+                    result.summaries.map((item, idx) => (
+                      <div key={idx} className="pb-3 border-b last:border-b-0" style={{ borderColor: "#E8DDD0" }}>
+                        <div className="flex items-center gap-2 mb-1.5">
+                          <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium" style={{ backgroundColor: "#C9A87C", color: "#fff" }}>
+                            {idx + 1}
+                          </span>
+                          <h4 className="text-xs font-medium" style={{ color: "#8B7355" }}>摘要 {idx + 1}</h4>
+                        </div>
+                        <p className="text-sm leading-relaxed mb-2" style={{ color: "#2C2416" }}>{item.summary}</p>
+                        {item.tags && item.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {item.tags.map((tag, ti) => (
+                              <Badge
+                                key={ti}
+                                variant="secondary"
+                                className={`text-xs px-2 py-0.5 ${TAG_COLORS[tag] || "bg-gray-100 text-gray-600"}`}
+                              >
+                                {tag}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  ) : result.summary ? (
                     <div>
                       <h4 className="text-xs font-medium mb-1" style={{ color: "#8B7355" }}>摘要</h4>
-                      <p className="text-sm leading-relaxed" style={{ color: "#2C2416" }}>{result.summary}</p>
+                      <p className="text-sm leading-relaxed mb-2" style={{ color: "#2C2416" }}>{result.summary}</p>
+                      {result.tags && result.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {result.tags.map((tag, ti) => (
+                            <Badge
+                              key={ti}
+                              variant="secondary"
+                              className={`text-xs px-2 py-0.5 ${TAG_COLORS[tag] || "bg-gray-100 text-gray-600"}`}
+                            >
+                              {tag}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                  {result.tags && result.tags.length > 0 && (
-                    <div>
-                      <h4 className="text-xs font-medium mb-1.5" style={{ color: "#8B7355" }}>语义标签</h4>
-                      <div className="flex flex-wrap gap-1.5">
-                        {result.tags.map((tag, i) => (
-                          <Badge
-                            key={i}
-                            variant="secondary"
-                            className={`text-xs px-2 py-0.5 ${TAG_COLORS[tag] || "bg-gray-100 text-gray-600"}`}
-                          >
-                            {tag}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  ) : null}
                 </CardContent>
               </Card>
             )}
