@@ -28,6 +28,16 @@ const ENTITY_COLORS: Record<string, string> = {
   建筑: "bg-slate-200 text-slate-700 border-slate-400 dark:bg-slate-800 dark:text-slate-300",
 };
 
+const ENTITY_COLORS_HEX: Record<string, string> = {
+  人物: "#E74C5E",
+  地点: "#2E9A6C",
+  机构: "#7C5CBF",
+  时间: "#D4943A",
+  文化: "#3B82C4",
+  事件: "#D96B3A",
+  建筑: "#6B7B8D",
+};
+
 const TAG_COLORS: Record<string, string> = {
   历史沿革: "bg-stone-100 text-stone-700",
   人物事迹: "bg-rose-50 text-rose-600",
@@ -619,19 +629,36 @@ export default function Home() {
               </div>
             )}
 
-            {/* Raw Output (streaming + completed) - always show until result is parsed */}
-            {rawOutput && !result && (
+            {/* Analysis in Progress */}
+            {isAnalyzing && !result && (
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                <CardContent className="py-8">
+                  <div className="flex flex-col items-center justify-center text-center gap-3">
+                    <Loader2 className="w-8 h-8 animate-spin" style={{ color: "#C9A87C" }} />
+                    <div>
+                      <p className="text-sm font-medium" style={{ color: "#4A3728" }}>正在分析文本，请稍候...</p>
+                      <p className="text-xs mt-1" style={{ color: "#8B7355" }}>
+                        AI 正在识别实体、抽取关系、生成摘要
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Raw Output Fallback (when JSON parse fails) */}
+            {rawOutput && !result && !isAnalyzing && (
               <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
-                    {isAnalyzing ? "正在分析..." : "分析完成"}
-                    {isAnalyzing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <FileText className="w-4 h-4" />
+                    分析原始输出
+                    <Badge variant="secondary" className="ml-1 text-xs">JSON</Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: "#4A3728" }}>
+                  <div className="text-sm leading-relaxed whitespace-pre-wrap font-mono bg-[#F9F6F0] p-3 rounded-md max-h-[400px] overflow-auto" style={{ color: "#4A3728" }}>
                     {rawOutput}
-                    {isAnalyzing && <span className="animate-pulse">▌</span>}
                   </div>
                 </CardContent>
               </Card>
@@ -649,16 +676,17 @@ export default function Home() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ScrollArea className="max-h-[280px]">
-                    <div className="space-y-4">
+                  <ScrollArea className="max-h-[400px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {entityTypeOrder.map((type) => {
                         const entities = groupedEntities[type];
                         if (!entities || entities.length === 0) return null;
                         return (
-                          <div key={type}>
-                            <h4 className="text-xs font-medium mb-2" style={{ color: "#8B7355" }}>
+                          <div key={type} className="p-3 rounded-md" style={{ backgroundColor: "#F9F6F0" }}>
+                            <h4 className="text-xs font-medium mb-2 flex items-center gap-2" style={{ color: "#8B7355" }}>
+                              <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: ENTITY_COLORS_HEX[type], }} />
                               {type}
-                              <span className="ml-1.5">({entities.length})</span>
+                              <span className="ml-auto">({entities.length})</span>
                             </h4>
                             <div className="flex flex-wrap gap-1.5">
                               {entities.map((entity, i) => (
@@ -692,19 +720,19 @@ export default function Home() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ScrollArea className="max-h-[200px]">
-                    <div className="space-y-1.5">
+                  <ScrollArea className="max-h-[300px]">
+                    <div className="space-y-2">
                       {result.relations.map((rel, i) => (
                         <div
                           key={i}
-                          className="flex items-center gap-2 text-sm py-1 px-2 rounded"
+                          className="flex items-center gap-2 text-sm py-2 px-3 rounded-md"
                           style={{ backgroundColor: "#F9F6F0" }}
                         >
-                          <span className="font-medium" style={{ color: "#4A3728" }}>{rel.subject}</span>
-                          <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#E8DDD0", color: "#6B5B4B" }}>
+                          <span className="font-medium min-w-fit" style={{ color: "#4A3728" }}>{rel.subject}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full shrink-0" style={{ backgroundColor: "#E8DDD0", color: "#6B5B4B", fontFeatureSettings: '"palt"' }}>
                             {rel.relation}
                           </span>
-                          <span className="font-medium" style={{ color: "#4A3728" }}>{rel.object}</span>
+                          <span className="font-medium min-w-fit" style={{ color: "#4A3728" }}>{rel.object}</span>
                         </div>
                       ))}
                     </div>
@@ -714,26 +742,36 @@ export default function Home() {
             )}
 
             {/* Key Info Display - Multi-section */}
-            {result && (result.summaries?.length || result.summary) && (
+            {(() => {
+              const summaries = result?.summaries;
+              const summaryCount = summaries?.length ?? 0;
+              const hasKeyInfo = summaryCount > 0 || result?.summary;
+              if (!hasKeyInfo) return null;
+              return (
               <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
-                    关键信息（{result.summaries?.length || 1}条摘要）
+                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
+                    关键信息
+                    {summaryCount > 1 && (
+                      <Badge variant="secondary" className="ml-1 text-xs">
+                        {summaryCount} 条
+                      </Badge>
+                    )}
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  {result.summaries && result.summaries.length > 0 ? (
-                    result.summaries.map((item, idx) => (
-                      <div key={idx} className="pb-3 border-b last:border-b-0" style={{ borderColor: "#E8DDD0" }}>
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium" style={{ backgroundColor: "#C9A87C", color: "#fff" }}>
+                <CardContent className="space-y-5">
+                  {summaries && summaryCount > 0 ? (
+                    summaries.map((item, idx) => (
+                      <div key={idx} className={idx < summaryCount - 1 ? "pb-4 border-b" : ""} style={{ borderColor: "#E8DDD0" }}>
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium shrink-0" style={{ backgroundColor: "#C9A87C", color: "#fff" }}>
                             {idx + 1}
                           </span>
-                          <h4 className="text-xs font-medium" style={{ color: "#8B7355" }}>摘要 {idx + 1}</h4>
+                          <span className="text-[10px] font-medium tracking-wide uppercase" style={{ color: "#8B7355" }}>段落摘要</span>
                         </div>
-                        <p className="text-sm leading-relaxed mb-2" style={{ color: "#2C2416" }}>{item.summary}</p>
+                        <p className="text-sm leading-relaxed ml-7 mb-2" style={{ color: "#2C2416" }}>{item.summary}</p>
                         {item.tags && item.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1.5 ml-7">
                             {item.tags.map((tag, ti) => (
                               <Badge
                                 key={ti}
@@ -747,9 +785,8 @@ export default function Home() {
                         )}
                       </div>
                     ))
-                  ) : result.summary ? (
+                  ) : result?.summary ? (
                     <div>
-                      <h4 className="text-xs font-medium mb-1" style={{ color: "#8B7355" }}>摘要</h4>
                       <p className="text-sm leading-relaxed mb-2" style={{ color: "#2C2416" }}>{result.summary}</p>
                       {result.tags && result.tags.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -768,7 +805,8 @@ export default function Home() {
                   ) : null}
                 </CardContent>
               </Card>
-            )}
+              );
+            })()}
 
             {/* Empty State */}
             {!rawOutput && !result && !isAnalyzing && !error && (
