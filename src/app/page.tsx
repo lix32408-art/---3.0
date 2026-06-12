@@ -500,18 +500,15 @@ export default function Home() {
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-xs" style={{ color: "#8B7355" }}>
                     {inputMode === "file" && fileInfo
-                      ? `${fileInfo.content.length} / 10000 字`
-                      : `${inputText.length} / 10000 字`}
-                    {textToAnalyze.length > 10000 && (
-                      <span className="text-red-500 ml-1">（超出限制）</span>
-                    )}
+                      ? `${fileInfo.content.length} 字`
+                      : `${inputText.length} 字`}
                   </span>
                   <Button
                     onClick={handleAnalyze}
                     disabled={
                       isAnalyzing ||
                       !textToAnalyze.trim() ||
-                      textToAnalyze.length > 10000
+                      textToAnalyze.length > 200000
                     }
                     className="text-sm font-medium"
                     style={{

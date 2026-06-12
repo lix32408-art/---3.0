@@ -58,9 +58,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (text.length > 10000) {
+    if (text.length > 200000) {
       return new Response(
-        JSON.stringify({ error: "文本过长，请限制在10000字以内" }),
+        JSON.stringify({ error: "文本过长，单次分析请限制在20万字以内。如需分析更长文本，请分段处理" }),
         { status: 400, headers: { "Content-Type": "application/json" } }
       );
     }

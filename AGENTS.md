@@ -33,7 +33,7 @@ src/
 ## 核心功能
 ### 1. 实体识别 API (`/api/extract-entities`)
 - **方法**: POST
-- **输入**: `{ "text": "待分析文本" }`（最长 10000 字）
+- **输入**: `{ "text": "待分析文本" }`（最长 20 万字）
 - **输出**: SSE 流式响应，逐步返回 LLM 生成的内容
 - **模型**: `doubao-seed-2-0-lite-260215`（temperature=0.1）
 - **System Prompt**: 包含完整的文字标注规范3.0规则
