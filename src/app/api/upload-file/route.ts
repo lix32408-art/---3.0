@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { S3Storage, FetchClient, HeaderUtils } from "coze-coding-dev-sdk";
 
-const ALLOWED_EXTENSIONS = [".txt", ".pdf", ".doc", ".docx"];
+// 初始化对象存储
+const storage = new S3Storage({
+  endpointUrl: process.env.COZE_BUCKET_ENDPOINT_URL,
+  accessKey: "",
+  secretKey: "",
+  bucketName: process.env.COZE_BUCKET_NAME,
+  region: "cn-beijing",
+});
 
 export async function POST(request: NextRequest) {
   try {
@@ -8,38 +16,94 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file") as File | null;
 
     if (!file) {
-      return NextResponse.json({ error: "请上传文件" }, { status: 400 });
+      return NextResponse.json({ error: "请选择要上传的文件" }, { status: 400 });
     }
 
-    const ext = file.name.toLowerCase().slice(file.name.lastIndexOf("."));
-    if (!ALLOWED_EXTENSIONS.includes(ext)) {
-      return NextResponse.json(
-        { error: `不支持的文件格式 ${ext}，支持：${ALLOWED_EXTENSIONS.join(", ")}` },
-        { status: 400 }
-      );
-    }
+    const filename = file.name.toLowerCase();
+    const ext = filename.split(".").pop() || "";
 
-    // For .txt files, read directly (frontend also handles this, but provide API fallback)
-    if (ext === ".txt") {
-      const content = await file.text();
+    // TXT 文件：前端直接处理，这里也支持后端读取
+    if (ext === "txt") {
+      const textContent = await file.text();
+      const title = file.name.replace(/\.txt$/i, "");
       return NextResponse.json({
         filename: file.name,
-        content,
-        title: file.name.replace(/\.[^/.]+$/, ""),
+        content: textContent,
+        title,
       });
     }
 
-    // For PDF/DOC/DOCX files in production environment, show helpful message
-    // These file types need backend parsing which requires Node.js runtime (not available in Edge)
+    // PDF/Word 文件：上传到对象存储，再用 FetchClient 解析
+    if (["pdf", "doc", "docx"].includes(ext)) {
+      // 读取文件内容为 ArrayBuffer
+      const arrayBuffer = await file.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+
+      // 上传到对象存储
+      const contentType =
+        ext === "pdf"
+          ? "application/pdf"
+          : ext === "doc"
+          ? "application/msword"
+          : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+      const key = await storage.uploadFile({
+        fileContent: buffer,
+        fileName: `uploads/${file.name}`,
+        contentType,
+      });
+
+      // 生成签名 URL（有效期 10 分钟，足够解析）
+      const signedUrl = await storage.generatePresignedUrl({
+        key,
+        expireTime: 600,
+      });
+
+      // 使用 FetchClient 解析文档
+      const client = new FetchClient();
+      const response = await client.fetch(signedUrl);
+
+      if (response.status_code !== 0) {
+        // 解析失败，提示用户
+        return NextResponse.json(
+          {
+            error: "文档解析失败，请尝试将内容复制粘贴到「粘贴文本」模式中。",
+          },
+          { status: 400 }
+        );
+      }
+
+      // 提取文本内容（从 content 数组中提取所有 text 类型的内容）
+      const textContent = response.content
+        ?.filter((item) => item.type === "text")
+        .map((item) => item.text || "")
+        .join("\n") || "";
+      const title = file.name.replace(/\.(pdf|doc|docx)$/i, "");
+
+      // 异步删除临时文件（不阻塞响应）
+      storage.deleteFile({ fileKey: key }).catch(() => {});
+
+      return NextResponse.json({
+        filename: file.name,
+        content: textContent,
+        title,
+      });
+    }
+
+    // 其他格式不支持
     return NextResponse.json(
       {
-        error: "暂不支持直接解析 PDF/Word 文件。请将文件内容复制粘贴到「粘贴文本」模式中，或将文件另存为 .txt 格式后上传。",
+        error: "暂不支持该文件格式。请使用 TXT、PDF、DOC 或 DOCX 格式。",
       },
       { status: 400 }
     );
   } catch (error) {
-    console.error("Upload file error:", error);
-    const message = error instanceof Error ? error.message : "处理文件时出错";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const message = error instanceof Error ? error.message : "文件处理失败";
+    return NextResponse.json(
+      {
+        error: `文件处理出错：${message}。建议将内容复制粘贴到「粘贴文本」模式中。`,
+      },
+      { status: 500 }
+    );
   }
 }

@@ -46,12 +46,12 @@ src/
 
 ### 3. 文件上传解析 API (`/api/upload-file`)
 - **方法**: POST (FormData)
-- **输入**: `file` 字段（支持 .txt）
+- **输入**: `file` 字段（支持 .txt/.pdf/.doc/.docx）
 - **输出**: `{ "filename": "...", "content": "...", "title": "..." }` 或错误提示
 - **处理**:
   - .txt: 直接读取文本内容返回
-  - .pdf/.doc/.docx: 返回提示信息，建议用户粘贴文本或转为 txt 格式
-- **注意**: 生产环境使用 Edge Runtime，不支持 Node.js 文件系统操作
+  - .pdf/.doc/.docx: 上传到对象存储，用 FetchClient 解析文档内容
+- **依赖**: S3Storage (对象存储) + FetchClient (文档解析)
 
 ### 4. 前端页面
 - 左侧输入区：三种输入模式切换（粘贴文本 / 输入链接 / 上传文件）+ 标注规则摘要
