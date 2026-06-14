@@ -815,80 +815,84 @@ export default function EntityRecognitionPage() {
               <>
                 {/* Entities */}
                 {result.entities && result.entities.length > 0 && (
-                  <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
-                        实体识别 ({result.entities.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-2 gap-3">
-                        {entityTypeOrder.map((type) => {
-                          const entitiesOfType = result.entities!.filter((e) => e.type === type);
-                          if (entitiesOfType.length === 0) return null;
-                          return (
-                            <div key={type} className="space-y-2">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="w-2 h-2 rounded-full"
-                                  style={{ backgroundColor: ENTITY_COLORS_HEX[type] }}
-                                />
-                                <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
-                                  {type} ({entitiesOfType.length})
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap gap-1">
-                                {entitiesOfType.map((e, i) => (
-                                  <Badge
-                                    key={i}
-                                    variant="outline"
-                                    className="text-xs px-2 py-0.5"
-                                    style={{
-                                      borderColor: ENTITY_COLORS[type]?.split(" ")[2] || "#D4C5B0",
-                                      color: ENTITY_COLORS[type]?.split(" ")[1] || "#4A3728",
-                                    }}
-                                  >
-                                    {e.name}
-                                  </Badge>
-                                ))}
-                              </div>
+                  <div className="space-y-3">
+                    {entityTypeOrder.map((type) => {
+                      const entitiesOfType = result.entities!.filter((e) => e.type === type);
+                      if (entitiesOfType.length === 0) return null;
+                      return (
+                        <Card key={type} className="border shadow-sm" style={{ borderColor: ENTITY_COLORS[type]?.split(" ")[2] || "#E8DDD0" }}>
+                          <CardHeader className="pb-1 pt-3">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-3 h-3 rounded-full"
+                                style={{ backgroundColor: ENTITY_COLORS_HEX[type] }}
+                              />
+                              <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                                {type}
+                              </CardTitle>
+                              <span className="text-xs ml-auto" style={{ color: "#8B7355" }}>
+                                {entitiesOfType.length} 个
+                              </span>
                             </div>
-                          );
-                        })}
-                      </div>
-                    </CardContent>
-                  </Card>
+                          </CardHeader>
+                          <CardContent className="pb-3">
+                            <div className="flex flex-wrap gap-1.5">
+                              {entitiesOfType.map((e, i) => (
+                                <Badge
+                                  key={i}
+                                  variant="outline"
+                                  className="text-xs px-2 py-0.5 hover:bg-opacity-10"
+                                  style={{
+                                    borderColor: ENTITY_COLORS[type]?.split(" ")[2] || "#D4C5B0",
+                                    color: ENTITY_COLORS[type]?.split(" ")[1] || "#4A3728",
+                                    backgroundColor: ENTITY_COLORS[type]?.split(" ")[0] || "transparent",
+                                  }}
+                                >
+                                  {e.name}
+                                </Badge>
+                              ))}
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
                 )}
 
                 {/* Relations */}
                 {result.relations && result.relations.length > 0 && (
                   <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                    <CardHeader className="pb-2">
+                    <CardHeader className="pb-1 pt-3">
                       <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
-                        关系抽取 ({result.relations.length})
+                        关系抽取
+                        <span className="text-xs ml-2" style={{ color: "#8B7355" }}>
+                          ({result.relations.length})
+                        </span>
                       </CardTitle>
                     </CardHeader>
-                    <CardContent>
-                      <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                    <CardContent className="pb-3">
+                      <div className="space-y-2 max-h-[240px] overflow-y-auto pr-1">
                         {result.relations.map((rel, i) => (
                           <div
                             key={i}
-                            className="flex items-center gap-2 text-xs p-2 rounded"
-                            style={{ backgroundColor: "#F9F6F0" }}
+                            className="flex items-center justify-between text-xs p-2.5 rounded-lg"
+                            style={{ backgroundColor: "#F0EBE0" }}
                           >
-                            <span className="font-medium" style={{ color: "#4A3728" }}>
-                              {rel.主体}
-                            </span>
-                            <span style={{ color: "#C9A87C" }}>→</span>
-                            <Badge
-                              variant="outline"
-                              className="text-xs px-1.5 py-0"
-                              style={{ borderColor: "#C9A87C", color: "#8B7355" }}
-                            >
-                              {rel.关系}
-                            </Badge>
-                            <span style={{ color: "#C9A87C" }}>→</span>
-                            <span style={{ color: "#4A3728" }}>{rel.客体}</span>
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                              <span className="font-medium truncate" style={{ color: "#4A3728" }}>
+                                {rel.主体}
+                              </span>
+                              <span className="shrink-0" style={{ color: "#C9A87C" }}>→</span>
+                              <Badge
+                                variant="outline"
+                                className="text-xs px-2 py-0.5 shrink-0"
+                                style={{ borderColor: "#C9A87C", color: "#8B7355", backgroundColor: "#F9F6F0" }}
+                              >
+                                {rel.关系}
+                              </Badge>
+                              <span className="shrink-0" style={{ color: "#C9A87C" }}>→</span>
+                              <span className="truncate" style={{ color: "#4A3728" }}>{rel.客体}</span>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -899,39 +903,43 @@ export default function EntityRecognitionPage() {
                 {/* Summaries */}
                 {result.summaries && result.summaries.length > 0 && (
                   <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                    <CardHeader className="pb-2">
+                    <CardHeader className="pb-1 pt-3">
                       <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
-                        关键信息 ({result.summaries.length} 段)
+                        关键信息
+                        <span className="text-xs ml-2" style={{ color: "#8B7355" }}>
+                          ({result.summaries.length} 段)
+                        </span>
                       </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-3">
+                    <CardContent className="pb-3 space-y-2">
                       {result.summaries.map((s, i) => (
                         <div
                           key={i}
                           className="p-3 rounded-lg space-y-2"
-                          style={{ backgroundColor: "#F9F6F0" }}
+                          style={{ backgroundColor: "#F0EBE0" }}
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-start gap-2">
                             <span
-                              className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium"
+                              className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium shrink-0 mt-0.5"
                               style={{ backgroundColor: "#C9A87C", color: "#4A3728" }}
                             >
                               {i + 1}
                             </span>
-                            <p className="text-sm" style={{ color: "#4A3728" }}>
+                            <p className="text-sm leading-relaxed" style={{ color: "#2C2416" }}>
                               {s.summary}
                             </p>
                           </div>
                           {s.tags && s.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pl-7">
+                            <div className="flex flex-wrap gap-1.5 pl-8">
                               {s.tags.map((tag, j) => (
                                 <Badge
                                   key={j}
                                   variant="outline"
-                                  className="text-xs px-1.5 py-0"
+                                  className="text-xs px-2 py-0.5"
                                   style={{
                                     borderColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[2],
                                     color: TAG_COLORS[j % TAG_COLORS.length].split(" ")[1],
+                                    backgroundColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[0],
                                   }}
                                 >
                                   {tag}
