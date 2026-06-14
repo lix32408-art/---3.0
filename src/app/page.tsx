@@ -1,33 +1,37 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect } from "react";
-import { Textarea } from "@/components/ui/textarea";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  Loader2,
-  Sparkles,
-  AlertCircle,
+  FileText,
   Link2,
   Upload,
-  FileText,
-  CheckCircle2,
+  Loader2,
+  AlertCircle,
+  Sparkles,
   X,
-  ExternalLink,
+  Download,
+  FilePlus,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 
+// Entity type order and colors
+const entityTypeOrder = ["人物", "地点", "机构", "时间", "文化", "事件", "建筑"] as const;
 const ENTITY_COLORS: Record<string, string> = {
-  人物: "bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-900/30 dark:text-rose-300",
-  地点: "bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-900/30 dark:text-emerald-300",
-  机构: "bg-violet-100 text-violet-700 border-violet-300 dark:bg-violet-900/30 dark:text-violet-300",
-  时间: "bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/30 dark:text-amber-300",
-  文化: "bg-blue-100 text-blue-700 border-blue-300 dark:bg-blue-900/30 dark:text-blue-300",
-  事件: "bg-orange-100 text-orange-700 border-orange-300 dark:bg-orange-900/30 dark:text-orange-300",
-  建筑: "bg-slate-200 text-slate-700 border-slate-400 dark:bg-slate-800 dark:text-slate-300",
+  人物: "bg-rose-100 text-rose-700 border-rose-200",
+  地点: "bg-emerald-100 text-emerald-700 border-emerald-200",
+  机构: "bg-purple-100 text-purple-700 border-purple-200",
+  时间: "bg-amber-100 text-amber-700 border-amber-200",
+  文化: "bg-blue-100 text-blue-700 border-blue-200",
+  事件: "bg-orange-100 text-orange-700 border-orange-200",
+  建筑: "bg-slate-100 text-slate-700 border-slate-200",
 };
-
 const ENTITY_COLORS_HEX: Record<string, string> = {
   人物: "#E74C5E",
   地点: "#2E9A6C",
@@ -37,93 +41,114 @@ const ENTITY_COLORS_HEX: Record<string, string> = {
   事件: "#D96B3A",
   建筑: "#6B7B8D",
 };
-
-const TAG_COLORS: Record<string, string> = {
-  历史沿革: "bg-stone-100 text-stone-700",
-  人物事迹: "bg-rose-50 text-rose-600",
-  教育文化: "bg-indigo-50 text-indigo-600",
-  建筑园林: "bg-sky-50 text-sky-600",
-  文学艺术: "bg-pink-50 text-pink-600",
-  戏曲民俗: "bg-fuchsia-50 text-fuchsia-600",
-  宗族信仰: "bg-purple-50 text-purple-600",
-  城市发展: "bg-teal-50 text-teal-600",
-  文化景观: "bg-cyan-50 text-cyan-600",
-  文化基因: "bg-lime-50 text-lime-600",
-};
-
-function exportResult(result: ResultData | null, rawOutput: string) {
-  const exportData: Record<string, unknown> = {};
-  
-  // Try to parse rawOutput as JSON if no structured result
-  if (result) {
-    exportData.entities = result.entities || [];
-    exportData.relations = result.relations || [];
-    exportData.summaries = result.summaries || [];
-    // Also include old format for backward compat
-    if (result.summary) {
-      exportData.summary = result.summary;
-      exportData.tags = result.tags;
-    }
-  } else {
-    // Try to extract JSON from raw output
-    try {
-      const jsonStart = rawOutput.indexOf("{");
-      const jsonEnd = rawOutput.lastIndexOf("}");
-      if (jsonStart !== -1 && jsonEnd !== -1) {
-        const parsed = JSON.parse(rawOutput.slice(jsonStart, jsonEnd + 1));
-        exportData.entities = parsed.entities || [];
-        exportData.relations = parsed.relations || [];
-        exportData.summaries = parsed.summaries || [];
-        const summariesArr = exportData.summaries as SummaryItem[];
-        if (!summariesArr.length && parsed.summary) {
-          exportData.summaries = [{ summary: parsed.summary, tags: parsed.tags || [] }];
-        }
-      }
-    } catch {
-      exportData.rawOutput = rawOutput;
-    }
-  }
-
-  const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `实体识别结果_${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-type InputMode = "text" | "url" | "file";
+const TAG_COLORS: string[] = [
+  "bg-amber-50 text-amber-700 border-amber-100",
+  "bg-emerald-50 text-emerald-700 border-emerald-100",
+  "bg-blue-50 text-blue-700 border-blue-100",
+  "bg-rose-50 text-rose-700 border-rose-100",
+  "bg-purple-50 text-purple-700 border-purple-100",
+];
 
 interface Entity {
   name: string;
   type: string;
 }
-
 interface Relation {
-  subject: string;
-  relation: string;
-  object: string;
+  主体: string;
+  关系: string;
+  客体: string;
 }
-
 interface SummaryItem {
   summary: string;
   tags: string[];
 }
-
 interface ResultData {
-  entities: Entity[];
-  relations: Relation[];
+  entities?: Entity[];
+  relations?: Relation[];
   summary?: string;
   tags?: string[];
   summaries?: SummaryItem[];
 }
 
-export default function Home() {
-  const [inputMode, setInputMode] = useState<InputMode>("text");
+interface BatchFile {
+  id: string;
+  name: string;
+  content: string;
+  status: "pending" | "processing" | "done" | "error";
+  result?: ResultData;
+  error?: string;
+}
+
+const CHUNK_SIZE = 50000; // Split large files into 50k char chunks
+
+// Split text into chunks
+function splitIntoChunks(text: string, maxChunkSize: number): string[] {
+  if (text.length <= maxChunkSize) return [text];
+  
+  const chunks: string[] = [];
+  // Try to split at paragraph breaks first
+  const paragraphs = text.split(/\n\n+/);
+  let currentChunk = "";
+  
+  for (const para of paragraphs) {
+    if (currentChunk.length + para.length + 2 > maxChunkSize) {
+      if (currentChunk) chunks.push(currentChunk);
+      currentChunk = para;
+    } else {
+      currentChunk += (currentChunk ? "\n\n" : "") + para;
+    }
+  }
+  if (currentChunk) chunks.push(currentChunk);
+  
+  // If any chunk is still too large, split by fixed size
+  const finalChunks: string[] = [];
+  for (const chunk of chunks) {
+    if (chunk.length <= maxChunkSize) {
+      finalChunks.push(chunk);
+    } else {
+      for (let i = 0; i < chunk.length; i += maxChunkSize) {
+        finalChunks.push(chunk.slice(i, i + maxChunkSize));
+      }
+    }
+  }
+  
+  return finalChunks;
+}
+
+// Merge results from multiple chunks
+function mergeResults(results: ResultData[]): ResultData {
+  const merged: ResultData = {
+    entities: [],
+    relations: [],
+    summaries: [],
+  };
+  
+  const entitySet = new Set<string>();
+  for (const r of results) {
+    if (r.entities) {
+      for (const e of r.entities) {
+        const key = `${e.type}:${e.name}`;
+        if (!entitySet.has(key)) {
+          entitySet.add(key);
+          merged.entities!.push(e);
+        }
+      }
+    }
+    if (r.relations) merged.relations!.push(...r.relations);
+    if (r.summaries) merged.summaries!.push(...r.summaries);
+    // Handle legacy format
+    if (r.summary && !r.summaries) {
+      merged.summaries!.push({ summary: r.summary, tags: r.tags || [] });
+    }
+  }
+  
+  return merged;
+}
+
+export default function EntityRecognitionPage() {
+  const [inputMode, setInputMode] = useState<"text" | "url" | "file">("text");
   const [inputText, setInputText] = useState("");
   const [urlInput, setUrlInput] = useState("");
-  const [fileInfo, setFileInfo] = useState<{ name: string; content: string } | null>(null);
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -131,13 +156,23 @@ export default function Home() {
   const [rawOutput, setRawOutput] = useState("");
   const [result, setResult] = useState<ResultData | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  
+  // Batch processing state
+  const [batchFiles, setBatchFiles] = useState<BatchFile[]>([]);
+  const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
+  const [isBatchMode, setIsBatchMode] = useState(false);
 
   const getTextToAnalyze = useCallback(() => {
     if (inputMode === "text") return inputText;
     if (inputMode === "url") return inputText;
-    if (inputMode === "file") return fileInfo?.content || "";
+    if (inputMode === "file") {
+      if (batchFiles.length > 0) {
+        return batchFiles.map(f => f.content).join("\n\n--- 文件分隔 ---\n\n");
+      }
+      return inputText;
+    }
     return "";
-  }, [inputMode, inputText, fileInfo]);
+  }, [inputMode, inputText, batchFiles]);
 
   // Handle URL fetch
   const handleFetchUrl = useCallback(async () => {
@@ -172,70 +207,80 @@ export default function Home() {
     }
   }, [urlInput]);
 
-  // Handle file upload
+  // Handle single file upload
   const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
     setIsUploading(true);
     setError(null);
 
-    try {
-      // For txt files, read directly on frontend
-      if (file.name.endsWith(".txt")) {
-        const reader = new FileReader();
-        const content = await new Promise<string>((resolve, reject) => {
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = () => reject(new Error("读取文件失败"));
-          reader.readAsText(file);
-        });
-        setFileInfo({ name: file.name, content });
-        setInputText(content);
-      } else {
-        // For PDF/Office, upload to backend
-        const formData = new FormData();
-        formData.append("file", file);
+    const newFiles: BatchFile[] = [];
 
-        const response = await fetch("/api/upload-file", {
-          method: "POST",
-          body: formData,
-        });
+    for (const file of Array.from(files)) {
+      try {
+        let content: string;
+        
+        if (file.name.endsWith(".txt")) {
+          const reader = new FileReader();
+          content = await new Promise<string>((resolve, reject) => {
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => reject(new Error("读取文件失败"));
+            reader.readAsText(file);
+          });
+        } else {
+          const formData = new FormData();
+          formData.append("file", file);
 
-        const data = await response.json();
+          const response = await fetch("/api/upload-file", {
+            method: "POST",
+            body: formData,
+          });
 
-        if (!response.ok) {
-          throw new Error(data.error || "上传文件失败");
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.error || "上传文件失败");
+          }
+          content = data.content;
         }
 
-        setFileInfo({ name: data.filename, content: data.content });
-        setInputText(data.content);
+        newFiles.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          name: file.name,
+          content,
+          status: "pending",
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : `处理文件 ${file.name} 时出错`;
+        setError(msg);
       }
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError("处理文件时出错");
+    }
+
+    if (newFiles.length > 0) {
+      setBatchFiles(prev => [...prev, ...newFiles]);
+      setIsBatchMode(newFiles.length > 1 || (newFiles[0]?.content.length > CHUNK_SIZE));
+      if (newFiles.length === 1 && newFiles[0].content.length <= CHUNK_SIZE) {
+        setInputText(newFiles[0].content);
       }
-    } finally {
-      setIsUploading(false);
-      // Reset file input
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
+    }
+
+    setIsUploading(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
     }
   }, []);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
+  const handleDrop = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file) {
-      const input = fileInputRef.current;
-      if (input) {
-        const dt = new DataTransfer();
+    const files = e.dataTransfer.files;
+    if (files.length > 0 && fileInputRef.current) {
+      const dt = new DataTransfer();
+      for (const file of Array.from(files)) {
         dt.items.add(file);
-        input.files = dt.files;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
       }
+      fileInputRef.current.files = dt.files;
+      fileInputRef.current.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }, []);
 
@@ -243,15 +288,193 @@ export default function Home() {
     e.preventDefault();
   }, []);
 
-  const clearFile = useCallback(() => {
-    setFileInfo(null);
-    setInputText("");
+  const removeFile = useCallback((id: string) => {
+    setBatchFiles(prev => {
+      const newFiles = prev.filter(f => f.id !== id);
+      if (newFiles.length === 0) {
+        setIsBatchMode(false);
+        setInputText("");
+      } else if (newFiles.length === 1 && newFiles[0].content.length <= CHUNK_SIZE) {
+        setIsBatchMode(false);
+        setInputText(newFiles[0].content);
+      }
+      return newFiles;
+    });
   }, []);
 
-  // Analyze entities
+  const clearAllFiles = useCallback(() => {
+    setBatchFiles([]);
+    setIsBatchMode(false);
+    setInputText("");
+    setError(null);
+  }, []);
+
+  // Analyze a single chunk
+  const analyzeChunk = useCallback(async (text: string): Promise<ResultData> => {
+    const response = await fetch("/api/extract-entities", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+
+    if (!response.ok) {
+      const errData = await response.json();
+      throw new Error(errData.error || "分析失败");
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("无法获取响应流");
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let accumulatedOutput = "";
+    let parsedResult: ResultData | null = null;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          const data = line.slice(6).trim();
+          if (!data) continue;
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.content) {
+              accumulatedOutput += parsed.content;
+            } else if (parsed.type === "complete" && parsed.parsed) {
+              parsedResult = parsed.parsed;
+            } else if (parsed.type === "error") {
+              throw new Error(parsed.message || "分析出错");
+            }
+          } catch (parseErr) {
+            if (parseErr instanceof Error && parseErr.message !== "分析出错") {
+              // Skip JSON parse errors, but throw analysis errors
+            }
+          }
+        }
+      }
+    }
+
+    // Try to parse accumulated output as JSON
+    if (!parsedResult && accumulatedOutput) {
+      try {
+        // Try to find JSON in the output
+        const jsonMatch = accumulatedOutput.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          parsedResult = JSON.parse(jsonMatch[0]);
+        }
+      } catch {
+        // If parse fails, return empty result
+        parsedResult = { entities: [], relations: [], summaries: [] };
+      }
+    }
+
+    return parsedResult || { entities: [], relations: [], summaries: [] };
+  }, []);
+
+  // Analyze batch files
+  const handleBatchAnalyze = useCallback(async () => {
+    if (batchFiles.length === 0) return;
+
+    setIsAnalyzing(true);
+    setError(null);
+    setResult(null);
+    setRawOutput("");
+
+    // Calculate total chunks
+    const allChunks: { fileId: string; fileName: string; chunkIndex: number; chunk: string }[] = [];
+    for (const file of batchFiles) {
+      const chunks = splitIntoChunks(file.content, CHUNK_SIZE);
+      for (let i = 0; i < chunks.length; i++) {
+        allChunks.push({
+          fileId: file.id,
+          fileName: file.name,
+          chunkIndex: i,
+          chunk: chunks[i],
+        });
+      }
+    }
+
+    setBatchProgress({ current: 0, total: allChunks.length });
+
+    // Process files/chunks sequentially
+    const fileResults: Map<string, ResultData[]> = new Map();
+    
+    for (let i = 0; i < allChunks.length; i++) {
+      const { fileId, fileName, chunkIndex, chunk } = allChunks[i];
+      
+      setBatchProgress({ current: i + 1, total: allChunks.length });
+      setRawOutput(`正在处理: ${fileName} (第 ${chunkIndex + 1} 段)...\n总进度: ${i + 1}/${allChunks.length}`);
+      
+      // Mark file as processing
+      setBatchFiles(prev => prev.map(f => 
+        f.id === fileId && f.status === "pending" ? { ...f, status: "processing" } : f
+      ));
+
+      try {
+        const chunkResult = await analyzeChunk(chunk);
+        
+        if (!fileResults.has(fileId)) {
+          fileResults.set(fileId, []);
+        }
+        fileResults.get(fileId)!.push(chunkResult);
+        
+        // Update file status
+        setBatchFiles(prev => prev.map(f => 
+          f.id === fileId ? { ...f, status: "done", result: mergeResults(fileResults.get(fileId)!) } : f
+        ));
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "分析出错";
+        setBatchFiles(prev => prev.map(f => 
+          f.id === fileId ? { ...f, status: "error", error: msg } : f
+        ));
+        setError(`${fileName}: ${msg}`);
+      }
+    }
+
+    // Merge all results
+    const allResults: ResultData[] = [];
+    for (const results of fileResults.values()) {
+      if (results.length > 0) {
+        allResults.push(mergeResults(results));
+      }
+    }
+
+    if (allResults.length > 0) {
+      const finalResult = mergeResults(allResults);
+      setResult(finalResult);
+    }
+
+    setIsAnalyzing(false);
+    setRawOutput("");
+  }, [batchFiles, analyzeChunk]);
+
+  // Analyze single text
   const handleAnalyze = useCallback(async () => {
+    if (isBatchMode) {
+      await handleBatchAnalyze();
+      return;
+    }
+
     const text = getTextToAnalyze();
     if (!text.trim()) return;
+
+    // Check if text needs chunking
+    if (text.length > CHUNK_SIZE) {
+      setIsBatchMode(true);
+      setBatchFiles([{
+        id: `${Date.now()}-0`,
+        name: "大文本",
+        content: text,
+        status: "pending",
+      }]);
+      return;
+    }
 
     setIsAnalyzing(true);
     setError(null);
@@ -259,63 +482,8 @@ export default function Home() {
     setResult(null);
 
     try {
-      const response = await fetch("/api/extract-entities", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-
-      if (!response.ok) {
-        let errMsg = "请求失败";
-        try {
-          const errData = await response.json();
-          if (errData.error) errMsg = errData.error;
-        } catch {
-          // ignore parse error
-        }
-        throw new Error(errMsg);
-      }
-
-      const reader = response.body?.getReader();
-      if (!reader) throw new Error("无法获取响应流");
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let accumulatedOutput = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            const data = line.slice(6).trim();
-            if (!data) continue;
-            try {
-              const parsed = JSON.parse(data);
-              if (parsed.content) {
-                accumulatedOutput += parsed.content;
-                setRawOutput(accumulatedOutput);
-              } else if (parsed.type === "complete" && parsed.parsed) {
-                setResult(parsed.parsed);
-                accumulatedOutput = "";
-              } else if (parsed.type === "error") {
-                setError(parsed.message || "分析出错");
-              }
-            } catch {
-              // Skip invalid JSON
-            }
-          }
-        }
-      }
-
-      if (accumulatedOutput) {
-        tryExtractJson(accumulatedOutput);
-      }
+      const finalResult = await analyzeChunk(text);
+      setResult(finalResult);
     } catch (err: unknown) {
       if (err instanceof Error) {
         setError(err.message);
@@ -323,266 +491,244 @@ export default function Home() {
     } finally {
       setIsAnalyzing(false);
     }
-  }, [getTextToAnalyze]);
+  }, [isBatchMode, handleBatchAnalyze, getTextToAnalyze, analyzeChunk]);
 
-  // Fallback JSON extraction
-  useEffect(() => {
-    if (!isAnalyzing && rawOutput && !result) {
-      tryExtractJson(rawOutput);
+  // Export results
+  const exportResult = useCallback((res: ResultData | null, raw: string) => {
+    let exportData: Record<string, unknown>;
+    
+    if (batchFiles.length > 0) {
+      exportData = {
+        files: batchFiles.map(f => ({
+          name: f.name,
+          status: f.status,
+          result: f.result,
+          error: f.error,
+        })),
+        mergedResult: res,
+      };
+    } else if (res) {
+      exportData = {
+        entities: res.entities || [],
+        relations: res.relations || [],
+        summaries: res.summaries || (res.summary ? [{ summary: res.summary, tags: res.tags || [] }] : []),
+      };
+    } else {
+      exportData = { rawOutput: raw };
     }
-  }, [isAnalyzing, rawOutput, result]);
 
-  function tryExtractJson(text: string) {
-    try {
-      const jsonStart = text.indexOf("{");
-      const jsonEnd = text.lastIndexOf("}");
-      if (jsonStart !== -1 && jsonEnd !== -1) {
-        const jsonStr = text.slice(jsonStart, jsonEnd + 1);
-        const parsed = JSON.parse(jsonStr);
-        if (parsed.entities || parsed.summaries || parsed.summary) {
-          setResult(parsed);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `实体识别结果_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [batchFiles]);
 
-  const groupedEntities = result?.entities?.reduce<Record<string, Entity[]>>(
-    (acc, entity) => {
-      if (!acc[entity.type]) acc[entity.type] = [];
-      acc[entity.type].push(entity);
-      return acc;
-    },
-    {}
-  ) ?? {};
-
-  const entityTypeOrder = ["人物", "地点", "机构", "时间", "文化", "事件", "建筑"];
   const textToAnalyze = getTextToAnalyze();
+  const totalChars = batchFiles.reduce((sum, f) => sum + f.content.length, 0) || textToAnalyze.length;
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: "#F9F6F0" }}>
-      {/* Header */}
-      <header className="border-b px-6 py-4" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
-        <div className="max-w-7xl mx-auto flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: "#4A3728" }}>
-            <Sparkles className="w-4 h-4 text-[#C9A87C]" />
-          </div>
-          <h1 className="text-lg font-semibold" style={{ color: "#4A3728" }}>
+    <div className="min-h-screen p-4 md:p-6" style={{ backgroundColor: "#F9F6F0" }}>
+      <div className="max-w-7xl mx-auto">
+        {/* Header */}
+        <div className="mb-6 text-center">
+          <h1 className="text-2xl md:text-3xl font-serif font-bold" style={{ color: "#4A3728" }}>
             文章实体识别工具
           </h1>
-          <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: "#E8DDD0", color: "#8B7355" }}>
-            文字标注规范 3.0
-          </span>
+          <p className="text-sm mt-2" style={{ color: "#8B7355" }}>
+            基于《文字标注规范3.0》的文化历史文献实体识别
+          </p>
         </div>
-      </header>
 
-      <main className="max-w-7xl mx-auto p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        <div className="grid lg:grid-cols-4 gap-6">
           {/* Input Panel */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-1 space-y-4">
             <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
               <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-medium" style={{ color: "#4A3728" }}>
-                    输入内容
-                  </CardTitle>
-                  {/* Input Mode Tabs */}
-                  <div className="flex gap-1 bg-[#E8DDD0] rounded-lg p-0.5">
-                    {[
-                      { mode: "text" as InputMode, icon: FileText, label: "文本" },
-                      { mode: "url" as InputMode, icon: Link2, label: "链接" },
-                      { mode: "file" as InputMode, icon: Upload, label: "文件" },
-                    ].map(({ mode, icon: Icon, label }) => (
-                      <button
-                        key={mode}
-                        onClick={() => setInputMode(mode)}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs transition-colors ${
-                          inputMode === mode
-                            ? "bg-[#4A3728] text-[#F9F6F0]"
-                            : "text-[#6B5B4B] hover:bg-[#D4C5B0]"
-                        }`}
-                      >
-                        <Icon className="w-3 h-3" />
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CardTitle className="text-base font-serif" style={{ color: "#4A3728" }}>
+                  输入方式
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {/* Text Mode */}
+                {/* Mode Tabs */}
+                <div className="flex gap-1">
+                  {(["text", "url", "file"] as const).map((mode) => (
+                    <Button
+                      key={mode}
+                      variant={inputMode === mode ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setInputMode(mode)}
+                      className="flex-1 text-xs gap-1"
+                      style={{
+                        backgroundColor: inputMode === mode ? "#4A3728" : "transparent",
+                        borderColor: "#D4C5B0",
+                        color: inputMode === mode ? "#F9F6F0" : "#4A3728",
+                      }}
+                    >
+                      {mode === "text" && <FileText className="w-3 h-3" />}
+                      {mode === "url" && <Link2 className="w-3 h-3" />}
+                      {mode === "file" && <Upload className="w-3 h-3" />}
+                      {mode === "text" ? "粘贴文本" : mode === "url" ? "输入链接" : "上传文件"}
+                    </Button>
+                  ))}
+                </div>
+
+                {/* Text Input */}
                 {inputMode === "text" && (
                   <Textarea
-                    placeholder="粘贴待分析的文章文本（支持地方志、族谱、碑刻、古籍文献等）..."
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
-                    className="min-h-[320px] resize-y text-sm leading-relaxed"
-                    style={{
-                      backgroundColor: "#F9F6F0",
-                      borderColor: "#D4C5B0",
-                      color: "#2C2416",
-                    }}
-                    disabled={isAnalyzing}
+                    placeholder="粘贴待分析的文本内容..."
+                    className="min-h-[200px] text-sm resize-y"
+                    style={{ backgroundColor: "#F9F6F0", borderColor: "#D4C5B0" }}
                   />
                 )}
 
-                {/* URL Mode */}
+                {/* URL Input */}
                 {inputMode === "url" && (
-                  <div className="space-y-3">
-                    <div className="flex gap-2">
-                      <input
-                        type="url"
-                        placeholder="输入文章链接，支持网页、PDF等..."
-                        value={urlInput}
-                        onChange={(e) => setUrlInput(e.target.value)}
-                        className="flex-1 rounded-md border px-3 py-2 text-sm outline-none transition-colors focus-visible:border-[#4A3728]"
-                        style={{
-                          backgroundColor: "#F9F6F0",
-                          borderColor: "#D4C5B0",
-                          color: "#2C2416",
-                        }}
-                        disabled={isFetchingUrl}
-                        onKeyDown={(e) => e.key === "Enter" && handleFetchUrl()}
-                      />
-                      <Button
-                        onClick={handleFetchUrl}
-                        disabled={isFetchingUrl || !urlInput.trim()}
-                        className="shrink-0 text-sm"
-                        style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
-                      >
-                        {isFetchingUrl ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <ExternalLink className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </div>
-                    {inputText && inputMode === "url" && (
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span className="text-xs font-medium text-emerald-700">内容已获取</span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="ml-auto h-6 px-2 text-xs"
-                            onClick={() => { setInputText(""); setUrlInput(""); }}
-                          >
-                            <X className="w-3 h-3 mr-1" />清除
-                          </Button>
-                        </div>
-                        <Textarea
-                          value={inputText}
-                          onChange={(e) => setInputText(e.target.value)}
-                          className="min-h-[260px] resize-y text-sm leading-relaxed"
-                          style={{
-                            backgroundColor: "#F9F6F0",
-                            borderColor: "#D4C5B0",
-                            color: "#2C2416",
-                          }}
-                          disabled={isAnalyzing}
-                        />
-                      </div>
-                    )}
-                    {!inputText && (
-                      <div className="flex flex-col items-center justify-center py-12 text-center" style={{ color: "#8B7355" }}>
-                        <Link2 className="w-10 h-10 mb-2 opacity-50" />
-                        <p className="text-xs">输入链接后点击获取，<br />支持网页文章、PDF 文档等</p>
-                      </div>
+                  <div className="flex gap-2">
+                    <Input
+                      value={urlInput}
+                      onChange={(e) => setUrlInput(e.target.value)}
+                      placeholder="输入文章链接..."
+                      className="text-sm"
+                      style={{ backgroundColor: "#F9F6F0", borderColor: "#D4C5B0" }}
+                    />
+                    <Button
+                      onClick={handleFetchUrl}
+                      disabled={isFetchingUrl || !urlInput.trim()}
+                      size="sm"
+                      className="shrink-0"
+                      style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
+                    >
+                      {isFetchingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : "抓取"}
+                    </Button>
+                  </div>
+                )}
+
+                {/* File Upload */}
+                {inputMode === "file" && (
+                  <div
+                    className="border rounded-lg p-4 text-center cursor-pointer hover:border-opacity-80 transition-colors"
+                    style={{ borderColor: "#D4C5B0", backgroundColor: "#F9F6F0" }}
+                    onDrop={handleDrop}
+                    onDragOver={handleDragOver}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept=".txt,.pdf,.doc,.docx"
+                      className="hidden"
+                      onChange={handleFileSelect}
+                    />
+                    {isUploading ? (
+                      <Loader2 className="w-6 h-6 mx-auto animate-spin" style={{ color: "#C9A87C" }} />
+                    ) : (
+                      <>
+                        <Upload className="w-6 h-6 mx-auto mb-2" style={{ color: "#C9A87C" }} />
+                        <p className="text-xs" style={{ color: "#4A3728" }}>
+                          点击或拖拽上传文件
+                        </p>
+                        <p className="text-xs mt-1" style={{ color: "#8B7355" }}>
+                          支持 TXT、PDF、DOC、DOCX（可多选）
+                        </p>
+                      </>
                     )}
                   </div>
                 )}
 
-                {/* File Mode */}
-                {inputMode === "file" && (
-                  <div className="space-y-3">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".txt,.pdf,.doc,.docx"
-                      onChange={handleFileSelect}
-                      className="hidden"
-                    />
-                    {!fileInfo ? (
-                      <div
-                        onDrop={handleDrop}
-                        onDragOver={handleDragOver}
-                        onClick={() => fileInputRef.current?.click()}
-                        className="border-2 border-dashed rounded-lg py-12 px-4 text-center cursor-pointer transition-colors hover:bg-[#E8DDD0]/50"
-                        style={{ borderColor: "#D4C5B0", color: "#8B7355" }}
+                {/* Batch Files List */}
+                {batchFiles.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
+                        已上传文件 ({batchFiles.length})
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={clearAllFiles}
+                        className="text-xs h-auto py-1 px-2"
+                        style={{ color: "#8B7355" }}
                       >
-                        <Upload className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                        <p className="text-sm font-medium mb-1">点击上传或拖拽文件到此处</p>
-                        <p className="text-xs">支持 TXT、PDF、DOC、DOCX 格式</p>
-                      </div>
-                    ) : (
-                      <div>
-                        <div className="flex items-center gap-3 p-3 rounded-lg mb-3" style={{ backgroundColor: "#F9F6F0" }}>
-                          <div className="w-10 h-10 rounded flex items-center justify-center" style={{ backgroundColor: "#E8DDD0" }}>
-                            <FileText className="w-5 h-5" style={{ color: "#4A3728" }} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium truncate" style={{ color: "#2C2416" }}>{fileInfo.name}</p>
-                            <p className="text-xs" style={{ color: "#8B7355" }}>
-                              {fileInfo.content.length} 字符
-                            </p>
-                          </div>
-                          <Button variant="ghost" size="sm" className="h-8 px-2" onClick={clearFile}>
-                            <X className="w-4 h-4" />
+                        <Trash2 className="w-3 h-3 mr-1" />
+                        清空
+                      </Button>
+                    </div>
+                    <div className="space-y-1 max-h-[150px] overflow-y-auto">
+                      {batchFiles.map((file) => (
+                        <div
+                          key={file.id}
+                          className="flex items-center gap-2 p-2 rounded text-xs"
+                          style={{ backgroundColor: "#F9F6F0" }}
+                        >
+                          {file.status === "processing" && (
+                            <Loader2 className="w-3 h-3 animate-spin" style={{ color: "#C9A87C" }} />
+                          )}
+                          {file.status === "done" && (
+                            <span className="w-3 h-3 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[10px]">✓</span>
+                          )}
+                          {file.status === "error" && (
+                            <AlertCircle className="w-3 h-3" style={{ color: "#E74C5E" }} />
+                          )}
+                          {file.status === "pending" && (
+                            <FileText className="w-3 h-3" style={{ color: "#8B7355" }} />
+                          )}
+                          <span className="truncate flex-1" style={{ color: "#4A3728" }}>
+                            {file.name}
+                          </span>
+                          <span style={{ color: "#8B7355" }}>
+                            {file.content.length}字
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeFile(file.id)}
+                            className="h-auto p-1"
+                            style={{ color: "#8B7355" }}
+                          >
+                            <X className="w-3 h-3" />
                           </Button>
                         </div>
-                        <Textarea
-                          value={fileInfo.content}
-                          onChange={(e) => setFileInfo({ ...fileInfo, content: e.target.value })}
-                          className="min-h-[220px] resize-y text-sm leading-relaxed"
-                          style={{
-                            backgroundColor: "#F9F6F0",
-                            borderColor: "#D4C5B0",
-                            color: "#2C2416",
-                          }}
-                          disabled={isAnalyzing}
-                        />
-                      </div>
-                    )}
-                    {isUploading && (
-                      <div className="flex items-center justify-center gap-2 py-2 text-sm" style={{ color: "#4A3728" }}>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        正在处理文件...
-                      </div>
-                    )}
+                      ))}
+                    </div>
+                    <div className="text-xs p-2 rounded" style={{ backgroundColor: "#E8DDD0", color: "#4A3728" }}>
+                      总计: {totalChars.toLocaleString()} 字
+                      {totalChars > CHUNK_SIZE && (
+                        <span className="ml-2" style={{ color: "#C9A87C" }}>
+                          (将分 {Math.ceil(totalChars / CHUNK_SIZE)} 段处理)
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {/* Analyze Button */}
-                <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs" style={{ color: "#8B7355" }}>
-                    {inputMode === "file" && fileInfo
-                      ? `${fileInfo.content.length} 字`
-                      : `${inputText.length} 字`}
+                    {totalChars.toLocaleString()} 字
                   </span>
                   <Button
                     onClick={handleAnalyze}
-                    disabled={
-                      isAnalyzing ||
-                      !textToAnalyze.trim() ||
-                      textToAnalyze.length > 200000
-                    }
+                    disabled={isAnalyzing || totalChars === 0}
                     className="text-sm font-medium"
-                    style={{
-                      backgroundColor: "#4A3728",
-                      color: "#F9F6F0",
-                    }}
+                    style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
                   >
                     {isAnalyzing ? (
                       <>
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        分析中...
+                        {batchProgress.total > 1 
+                          ? `处理中 ${batchProgress.current}/${batchProgress.total}`
+                          : "分析中..."}
                       </>
                     ) : (
                       <>
                         <Sparkles className="mr-2 h-4 w-4" />
-                        开始分析
+                        {batchFiles.length > 1 || totalChars > CHUNK_SIZE ? "批量分析" : "开始分析"}
                       </>
                     )}
                   </Button>
@@ -594,7 +740,7 @@ export default function Home() {
                   <div className="mt-2 space-y-1 pl-2 border-l-2" style={{ borderColor: "#C9A87C" }}>
                     <p><strong>实体类型：</strong>人物、地点、机构、时间、文化、事件、建筑</p>
                     <p><strong>标注原则：</strong>最小标注、完整名称、唯一标注、客观标注</p>
-                    <p><strong>语义标签：</strong>历史沿革、人物事迹、教育文化、建筑园林、文学艺术、戏曲民俗、宗族信仰、城市发展、文化景观、文化基因</p>
+                    <p><strong>语义标签：</strong>历史沿革、人物事迹、教育文化、建筑园林等</p>
                   </div>
                 </details>
               </CardContent>
@@ -613,8 +759,31 @@ export default function Home() {
               </Card>
             )}
 
+            {/* Progress during batch processing */}
+            {isAnalyzing && batchProgress.total > 1 && (
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                <CardContent className="py-4">
+                  <div className="flex items-center gap-3">
+                    <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#C9A87C" }} />
+                    <div className="flex-1">
+                      <p className="text-sm" style={{ color: "#4A3728" }}>{rawOutput}</p>
+                      <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ backgroundColor: "#E8DDD0" }}>
+                        <div 
+                          className="h-full transition-all duration-300"
+                          style={{ 
+                            backgroundColor: "#C9A87C",
+                            width: `${(batchProgress.current / batchProgress.total) * 100}%`
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
             {/* Export Button */}
-            {(result || rawOutput) && (
+            {(result || batchFiles.some(f => f.result)) && !isAnalyzing && (
               <div className="flex justify-end">
                 <Button
                   variant="outline"
@@ -623,208 +792,189 @@ export default function Home() {
                   className="text-xs gap-1.5"
                   style={{ borderColor: "#D4C5B0", color: "#4A3728" }}
                 >
-                  <FileText className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5" />
                   导出为 JSON
                 </Button>
               </div>
             )}
 
-            {/* Analysis in Progress */}
-            {isAnalyzing && !result && (
+            {/* Analysis in Progress (single) */}
+            {isAnalyzing && batchProgress.total <= 1 && !result && (
               <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                 <CardContent className="py-8">
                   <div className="flex flex-col items-center justify-center text-center gap-3">
                     <Loader2 className="w-8 h-8 animate-spin" style={{ color: "#C9A87C" }} />
-                    <div>
-                      <p className="text-sm font-medium" style={{ color: "#4A3728" }}>正在分析文本，请稍候...</p>
-                      <p className="text-xs mt-1" style={{ color: "#8B7355" }}>
-                        AI 正在识别实体、抽取关系、生成摘要
-                      </p>
-                    </div>
+                    <p className="text-sm font-medium" style={{ color: "#4A3728" }}>正在分析文本，请稍候...</p>
                   </div>
                 </CardContent>
               </Card>
             )}
 
-            {/* Raw Output Fallback (when JSON parse fails) */}
-            {rawOutput && !result && !isAnalyzing && (
-              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
-                    <FileText className="w-4 h-4" />
-                    分析原始输出
-                    <Badge variant="secondary" className="ml-1 text-xs">JSON</Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-sm leading-relaxed whitespace-pre-wrap font-mono bg-[#F9F6F0] p-3 rounded-md max-h-[400px] overflow-auto" style={{ color: "#4A3728" }}>
-                    {rawOutput}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+            {/* Results Display */}
+            {result && !isAnalyzing && (
+              <>
+                {/* Entities */}
+                {result.entities && result.entities.length > 0 && (
+                  <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                        实体识别 ({result.entities.length})
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid grid-cols-2 gap-3">
+                        {entityTypeOrder.map((type) => {
+                          const entitiesOfType = result.entities!.filter((e) => e.type === type);
+                          if (entitiesOfType.length === 0) return null;
+                          return (
+                            <div key={type} className="space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="w-2 h-2 rounded-full"
+                                  style={{ backgroundColor: ENTITY_COLORS_HEX[type] }}
+                                />
+                                <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
+                                  {type} ({entitiesOfType.length})
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {entitiesOfType.map((e, i) => (
+                                  <Badge
+                                    key={i}
+                                    variant="outline"
+                                    className="text-xs px-2 py-0.5"
+                                    style={{
+                                      borderColor: ENTITY_COLORS[type]?.split(" ")[2] || "#D4C5B0",
+                                      color: ENTITY_COLORS[type]?.split(" ")[1] || "#4A3728",
+                                    }}
+                                  >
+                                    {e.name}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
 
-            {/* Entities Display */}
-            {result && result.entities && result.entities.length > 0 && (
-              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
-                    实体识别
-                    <Badge variant="secondary" className="ml-1 text-xs">
-                      {result.entities.length} 个
-                    </Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ScrollArea className="max-h-[400px]">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {entityTypeOrder.map((type) => {
-                        const entities = groupedEntities[type];
-                        if (!entities || entities.length === 0) return null;
-                        return (
-                          <div key={type} className="p-3 rounded-md" style={{ backgroundColor: "#F9F6F0" }}>
-                            <h4 className="text-xs font-medium mb-2 flex items-center gap-2" style={{ color: "#8B7355" }}>
-                              <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: ENTITY_COLORS_HEX[type], }} />
-                              {type}
-                              <span className="ml-auto">({entities.length})</span>
-                            </h4>
-                            <div className="flex flex-wrap gap-1.5">
-                              {entities.map((entity, i) => (
+                {/* Relations */}
+                {result.relations && result.relations.length > 0 && (
+                  <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                        关系抽取 ({result.relations.length})
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                        {result.relations.map((rel, i) => (
+                          <div
+                            key={i}
+                            className="flex items-center gap-2 text-xs p-2 rounded"
+                            style={{ backgroundColor: "#F9F6F0" }}
+                          >
+                            <span className="font-medium" style={{ color: "#4A3728" }}>
+                              {rel.主体}
+                            </span>
+                            <span style={{ color: "#C9A87C" }}>→</span>
+                            <Badge
+                              variant="outline"
+                              className="text-xs px-1.5 py-0"
+                              style={{ borderColor: "#C9A87C", color: "#8B7355" }}
+                            >
+                              {rel.关系}
+                            </Badge>
+                            <span style={{ color: "#C9A87C" }}>→</span>
+                            <span style={{ color: "#4A3728" }}>{rel.客体}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Summaries */}
+                {result.summaries && result.summaries.length > 0 && (
+                  <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                        关键信息 ({result.summaries.length} 段)
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {result.summaries.map((s, i) => (
+                        <div
+                          key={i}
+                          className="p-3 rounded-lg space-y-2"
+                          style={{ backgroundColor: "#F9F6F0" }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium"
+                              style={{ backgroundColor: "#C9A87C", color: "#4A3728" }}
+                            >
+                              {i + 1}
+                            </span>
+                            <p className="text-sm" style={{ color: "#4A3728" }}>
+                              {s.summary}
+                            </p>
+                          </div>
+                          {s.tags && s.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pl-7">
+                              {s.tags.map((tag, j) => (
                                 <Badge
-                                  key={`${entity.name}-${i}`}
+                                  key={j}
                                   variant="outline"
-                                  className={`text-xs px-2 py-0.5 ${ENTITY_COLORS[type] || ""}`}
+                                  className="text-xs px-1.5 py-0"
+                                  style={{
+                                    borderColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[2],
+                                    color: TAG_COLORS[j % TAG_COLORS.length].split(" ")[1],
+                                  }}
                                 >
-                                  {entity.name}
+                                  {tag}
                                 </Badge>
                               ))}
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </ScrollArea>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Relations Display */}
-            {result && result.relations && result.relations.length > 0 && (
-              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
-                    关系抽取
-                    <Badge variant="secondary" className="ml-1 text-xs">
-                      {result.relations.length} 条
-                    </Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ScrollArea className="max-h-[300px]">
-                    <div className="space-y-2">
-                      {result.relations.map((rel, i) => (
-                        <div
-                          key={i}
-                          className="flex items-center gap-2 text-sm py-2 px-3 rounded-md"
-                          style={{ backgroundColor: "#F9F6F0" }}
-                        >
-                          <span className="font-medium min-w-fit" style={{ color: "#4A3728" }}>{rel.subject}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full shrink-0" style={{ backgroundColor: "#E8DDD0", color: "#6B5B4B", fontFeatureSettings: '"palt"' }}>
-                            {rel.relation}
-                          </span>
-                          <span className="font-medium min-w-fit" style={{ color: "#4A3728" }}>{rel.object}</span>
+                          )}
                         </div>
                       ))}
-                    </div>
-                  </ScrollArea>
-                </CardContent>
-              </Card>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Empty state */}
+                {(!result.entities?.length && !result.relations?.length && !result.summaries?.length) && (
+                  <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
+                    <CardContent className="py-8 text-center">
+                      <p className="text-sm" style={{ color: "#8B7355" }}>
+                        未识别到有效内容，请检查文本是否包含文化历史相关信息。
+                      </p>
+                    </CardContent>
+                  </Card>
+                )}
+              </>
             )}
 
-            {/* Key Info Display - Multi-section */}
-            {(() => {
-              const summaries = result?.summaries;
-              const summaryCount = summaries?.length ?? 0;
-              const hasKeyInfo = summaryCount > 0 || result?.summary;
-              if (!hasKeyInfo) return null;
-              return (
+            {/* Initial empty state */}
+            {!result && !isAnalyzing && !error && (
               <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2" style={{ color: "#4A3728" }}>
-                    关键信息
-                    {summaryCount > 1 && (
-                      <Badge variant="secondary" className="ml-1 text-xs">
-                        {summaryCount} 条
-                      </Badge>
-                    )}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-5">
-                  {summaries && summaryCount > 0 ? (
-                    summaries.map((item, idx) => (
-                      <div key={idx} className={idx < summaryCount - 1 ? "pb-4 border-b" : ""} style={{ borderColor: "#E8DDD0" }}>
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-medium shrink-0" style={{ backgroundColor: "#C9A87C", color: "#fff" }}>
-                            {idx + 1}
-                          </span>
-                          <span className="text-[10px] font-medium tracking-wide uppercase" style={{ color: "#8B7355" }}>段落摘要</span>
-                        </div>
-                        <p className="text-sm leading-relaxed ml-7 mb-2" style={{ color: "#2C2416" }}>{item.summary}</p>
-                        {item.tags && item.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 ml-7">
-                            {item.tags.map((tag, ti) => (
-                              <Badge
-                                key={ti}
-                                variant="secondary"
-                                className={`text-xs px-2 py-0.5 ${TAG_COLORS[tag] || "bg-gray-100 text-gray-600"}`}
-                              >
-                                {tag}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  ) : result?.summary ? (
-                    <div>
-                      <p className="text-sm leading-relaxed mb-2" style={{ color: "#2C2416" }}>{result.summary}</p>
-                      {result.tags && result.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {result.tags.map((tag, ti) => (
-                            <Badge
-                              key={ti}
-                              variant="secondary"
-                              className={`text-xs px-2 py-0.5 ${TAG_COLORS[tag] || "bg-gray-100 text-gray-600"}`}
-                            >
-                              {tag}
-                            </Badge>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
+                <CardContent className="py-12 text-center">
+                  <FileText className="w-12 h-12 mx-auto mb-4" style={{ color: "#C9A87C" }} />
+                  <p className="text-sm font-medium" style={{ color: "#4A3728" }}>
+                    请输入文本或上传文件进行分析
+                  </p>
+                  <p className="text-xs mt-2" style={{ color: "#8B7355" }}>
+                    支持批量处理多个文件和大文本（自动分段）
+                  </p>
                 </CardContent>
               </Card>
-              );
-            })()}
-
-            {/* Empty State */}
-            {!rawOutput && !result && !isAnalyzing && !error && (
-              <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-center">
-                <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ backgroundColor: "#F0EBE0" }}>
-                  <Sparkles className="w-7 h-7" style={{ color: "#C9A87C" }} />
-                </div>
-                <h3 className="text-base font-medium mb-1" style={{ color: "#4A3728" }}>
-                  等待分析
-                </h3>
-                <p className="text-sm max-w-xs" style={{ color: "#8B7355" }}>
-                  支持三种输入方式：直接粘贴文本、输入链接抓取、或上传 TXT/PDF/DOC 文件
-                </p>
-              </div>
             )}
           </div>
         </div>
-      </main>
+      </div>
     </div>
   );
 }
