@@ -54,9 +54,9 @@ interface Entity {
   type: string;
 }
 interface Relation {
-  主体: string;
-  关系: string;
-  客体: string;
+  subject: string;
+  relation: string;
+  object: string;
 }
 interface SummaryItem {
   summary: string;
@@ -880,7 +880,7 @@ export default function EntityRecognitionPage() {
                           >
                             <div className="flex items-center gap-1.5 flex-1 min-w-0">
                               <span className="font-medium truncate" style={{ color: "#4A3728" }}>
-                                {rel.主体}
+                                {rel.subject}
                               </span>
                               <span className="shrink-0" style={{ color: "#C9A87C" }}>→</span>
                               <Badge
@@ -888,10 +888,10 @@ export default function EntityRecognitionPage() {
                                 className="text-xs px-2 py-0.5 shrink-0"
                                 style={{ borderColor: "#C9A87C", color: "#8B7355", backgroundColor: "#F9F6F0" }}
                               >
-                                {rel.关系}
+                                {rel.relation}
                               </Badge>
                               <span className="shrink-0" style={{ color: "#C9A87C" }}>→</span>
-                              <span className="truncate" style={{ color: "#4A3728" }}>{rel.客体}</span>
+                              <span className="truncate" style={{ color: "#4A3728" }}>{rel.object}</span>
                             </div>
                           </div>
                         ))}
