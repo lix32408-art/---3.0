@@ -145,6 +145,89 @@ function mergeResults(results: ResultData[]): ResultData {
   return merged;
 }
 
+// Robust JSON extraction from potentially truncated LLM output
+function extractFromTruncatedJSON(str: string): ResultData | null {
+  // 1. Try direct parse
+  try {
+    const jsonStart = str.indexOf("{");
+    const jsonEnd = str.lastIndexOf("}");
+    if (jsonStart !== -1 && jsonEnd !== -1) {
+      const jsonStr = str.slice(jsonStart, jsonEnd + 1);
+      const parsed = JSON.parse(jsonStr);
+      return {
+        entities: parsed.entities || [],
+        relations: parsed.relations || [],
+        summaries: parsed.summaries || [],
+      };
+    }
+  } catch {}
+
+  // 2. Try bracket completion repair
+  try {
+    const start = str.indexOf("{");
+    if (start !== -1) {
+      let jsonStr = str.slice(start);
+      let inString = false;
+      let escape = false;
+      const bracketStack: string[] = [];
+
+      for (let i = 0; i < jsonStr.length; i++) {
+        const ch = jsonStr[i];
+        if (escape) { escape = false; continue; }
+        if (ch === "\\" && inString) { escape = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (!inString) {
+          if (ch === "{") bracketStack.push("}");
+          else if (ch === "[") bracketStack.push("]");
+          else if (ch === "}" || ch === "]") {
+            if (bracketStack.length > 0) bracketStack.pop();
+          }
+        }
+      }
+
+      if (inString) jsonStr += '"';
+      while (bracketStack.length > 0) {
+        jsonStr += bracketStack.pop();
+      }
+
+      const parsed = JSON.parse(jsonStr);
+      return {
+        entities: parsed.entities || [],
+        relations: parsed.relations || [],
+        summaries: parsed.summaries || [],
+      };
+    }
+  } catch {}
+
+  // 3. Regex fallback extraction
+  const entities: Entity[] = [];
+  const relations: Relation[] = [];
+  const summaries: SummaryItem[] = [];
+
+  const entityRegex = /\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"type"\s*:\s*"([^"]+)"\s*\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = entityRegex.exec(str)) !== null) {
+    entities.push({ name: match[1], type: match[2] });
+  }
+
+  const relationRegex = /\{\s*"subject"\s*:\s*"([^"]+)"\s*,\s*"relation"\s*:\s*"([^"]+)"\s*,\s*"object"\s*:\s*"([^"]+)"\s*\}/g;
+  while ((match = relationRegex.exec(str)) !== null) {
+    relations.push({ subject: match[1], relation: match[2], object: match[3] });
+  }
+
+  const summaryRegex = /\{\s*"summary"\s*:\s*"([^"]+)"\s*,\s*"tags"\s*:\s*\[([^\]]*)\]\s*\}/g;
+  while ((match = summaryRegex.exec(str)) !== null) {
+    const tags = match[2].match(/"([^"]+)"/g)?.map((t) => t.slice(1, -1)) || [];
+    summaries.push({ summary: match[1], tags });
+  }
+
+  if (entities.length > 0 || relations.length > 0 || summaries.length > 0) {
+    return { entities, relations, summaries };
+  }
+
+  return null;
+}
+
 export default function EntityRecognitionPage() {
   const [inputMode, setInputMode] = useState<"text" | "url" | "file">("text");
   const [inputText, setInputText] = useState("");
@@ -360,17 +443,11 @@ export default function EntityRecognitionPage() {
       }
     }
 
-    // Try to parse accumulated output as JSON
+    // Try to parse accumulated output using robust extraction
     if (!parsedResult && accumulatedOutput) {
-      try {
-        // Try to find JSON in the output
-        const jsonMatch = accumulatedOutput.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          parsedResult = JSON.parse(jsonMatch[0]);
-        }
-      } catch {
-        // If parse fails, return empty result
-        parsedResult = { entities: [], relations: [], summaries: [] };
+      const extracted = extractFromTruncatedJSON(accumulatedOutput);
+      if (extracted) {
+        parsedResult = extracted;
       }
     }
 

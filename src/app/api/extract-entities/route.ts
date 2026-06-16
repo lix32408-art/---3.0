@@ -1,7 +1,108 @@
 import { NextRequest } from "next/server";
 import { LLMClient, Config, HeaderUtils } from "coze-coding-dev-sdk";
 
+/**
+ * 从可能被截断的 JSON 字符串中提取实体、关系和摘要
+ * 当 LLM 输出超长被截断时，标准 JSON.parse 会失败，
+ * 此函数通过括号补全和正则兜底来尽可能多地恢复数据
+ */
+function extractFromTruncatedJSON(str: string): {
+  entities: { name: string; type: string }[];
+  relations: { subject: string; relation: string; object: string }[];
+  summaries: { summary: string; tags: string[] }[];
+} | null {
+  // 1. 先尝试直接解析
+  try {
+    const jsonStart = str.indexOf("{");
+    const jsonEnd = str.lastIndexOf("}");
+    if (jsonStart !== -1 && jsonEnd !== -1) {
+      const jsonStr = str.slice(jsonStart, jsonEnd + 1);
+      const parsed = JSON.parse(jsonStr);
+      return {
+        entities: parsed.entities || [],
+        relations: parsed.relations || [],
+        summaries: parsed.summaries || [],
+      };
+    }
+  } catch {}
+
+  // 2. 尝试括号补全修复
+  try {
+    const start = str.indexOf("{");
+    if (start !== -1) {
+      let jsonStr = str.slice(start);
+      let inString = false;
+      let escape = false;
+      const bracketStack: string[] = [];
+
+      for (let i = 0; i < jsonStr.length; i++) {
+        const ch = jsonStr[i];
+        if (escape) { escape = false; continue; }
+        if (ch === "\\" && inString) { escape = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (!inString) {
+          if (ch === "{") bracketStack.push("}");
+          else if (ch === "[") bracketStack.push("]");
+          else if (ch === "}" || ch === "]") {
+            if (bracketStack.length > 0) bracketStack.pop();
+          }
+        }
+      }
+
+      // 关闭未闭合的字符串
+      if (inString) jsonStr += '"';
+      // 关闭未闭合的括号
+      while (bracketStack.length > 0) {
+        jsonStr += bracketStack.pop();
+      }
+
+      const parsed = JSON.parse(jsonStr);
+      return {
+        entities: parsed.entities || [],
+        relations: parsed.relations || [],
+        summaries: parsed.summaries || [],
+      };
+    }
+  } catch {}
+
+  // 3. 正则兜底提取
+  const entities: { name: string; type: string }[] = [];
+  const relations: { subject: string; relation: string; object: string }[] = [];
+  const summaries: { summary: string; tags: string[] }[] = [];
+
+  // 提取实体
+  const entityRegex = /\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"type"\s*:\s*"([^"]+)"\s*\}/g;
+  let match;
+  while ((match = entityRegex.exec(str)) !== null) {
+    entities.push({ name: match[1], type: match[2] });
+  }
+
+  // 提取关系
+  const relationRegex = /\{\s*"subject"\s*:\s*"([^"]+)"\s*,\s*"relation"\s*:\s*"([^"]+)"\s*,\s*"object"\s*:\s*"([^"]+)"\s*\}/g;
+  while ((match = relationRegex.exec(str)) !== null) {
+    relations.push({ subject: match[1], relation: match[2], object: match[3] });
+  }
+
+  // 提取摘要
+  const summaryRegex = /\{\s*"summary"\s*:\s*"([^"]+)"\s*,\s*"tags"\s*:\s*\[([^\]]*)\]\s*\}/g;
+  while ((match = summaryRegex.exec(str)) !== null) {
+    const tags = match[2].match(/"([^"]+)"/g)?.map((t) => t.slice(1, -1)) || [];
+    summaries.push({ summary: match[1], tags });
+  }
+
+  if (entities.length > 0 || relations.length > 0 || summaries.length > 0) {
+    return { entities, relations, summaries };
+  }
+
+  return null;
+}
+
 const SYSTEM_PROMPT = `你是一位专业的文化历史文献实体识别专家。请严格遵循以下标注规范，从给定文本中提取实体、关系和关键信息。
+
+## 核心要求
+- **穷尽提取**：必须提取文本中出现的所有实体、关系和摘要，不得遗漏。宁可多标，不可漏标。
+- **完整输出**：务必输出完整的JSON，包含entities、relations、summaries三个字段，不可在输出中途截断。
+- **紧凑格式**：每个实体和关系用一行表示，不要添加多余的空格和换行，以节省输出长度。
 
 ## 实体类别
 | 实体类型 | 说明 |
@@ -37,18 +138,7 @@ const SYSTEM_PROMPT = `你是一位专业的文化历史文献实体识别专家
 请严格按照以下JSON格式输出，不要包含任何其他文字。
 注意：关键信息(summaries)应按**文本的逻辑段落**分组，每个逻辑段落独立生成一条摘要和对应的语义标签。长文本中通常有多个自然段落或主题，请一一提取：
 
-{
-  "entities": [
-    {"name": "实体名称", "type": "实体类型"}
-  ],
-  "relations": [
-    {"subject": "主体", "relation": "关系", "object": "客体"}
-  ],
-  "summaries": [
-    {"summary": "不超过50字的段落摘要", "tags": ["标签1", "标签2"]},
-    {"summary": "第二段落的摘要", "tags": ["标签3"]}
-  ]
-}`;
+{"entities":[{"name":"实体名","type":"类型"}],"relations":[{"subject":"主体","relation":"关系","object":"客体"}],"summaries":[{"summary":"不超过50字的段落摘要","tags":["标签1","标签2"]}]}`;
 
 export async function POST(request: NextRequest) {
   try {
@@ -105,29 +195,25 @@ export async function POST(request: NextRequest) {
               );
             }
           }
-          // Try to parse the full content as JSON and send parsed result
-          try {
-            const jsonStart = fullContent.indexOf("{");
-            const jsonEnd = fullContent.lastIndexOf("}");
-            if (jsonStart !== -1 && jsonEnd !== -1) {
-              const jsonStr = fullContent.slice(jsonStart, jsonEnd + 1);
-              const parsed = JSON.parse(jsonStr);
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ type: "complete", parsed })}\n\n`
-                )
-              );
-            }
-          } catch {
-            // If parsing fails, just send done signal
+          // Try to parse the full content using robust extraction
+          const extracted = extractFromTruncatedJSON(fullContent);
+          if (extracted) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ type: "complete", parsed: extracted })}\n\n`
+              )
+            );
+          } else {
             controller.enqueue(
               encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`)
             );
           }
         } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          console.error("Stream error:", errMsg);
           controller.enqueue(
             encoder.encode(
-              `data: ${JSON.stringify({ type: "error", message: "分析过程出错" })}\n\n`
+              `data: ${JSON.stringify({ type: "error", message: `分析过程出错: ${errMsg}` })}\n\n`
             )
           );
         } finally {
