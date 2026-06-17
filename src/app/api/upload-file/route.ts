@@ -35,9 +35,10 @@ export async function POST(request: NextRequest) {
 
     // PDF/Word 文件：上传到对象存储，再用 FetchClient 解析
     if (["pdf", "doc", "docx"].includes(ext)) {
-      // 读取文件内容为 ArrayBuffer
+      // 读取文件内容为 Uint8Array（兼容 Edge Runtime）
+      // SDK 类型定义为 Buffer，但底层 AWS SDK 运行时也接受 Uint8Array
       const arrayBuffer = await file.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
+      const uint8Array = new Uint8Array(arrayBuffer);
 
       // 上传到对象存储
       const contentType =
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
           : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
       const key = await storage.uploadFile({
-        fileContent: buffer,
+        fileContent: uint8Array as unknown as Buffer,
         fileName: `uploads/${file.name}`,
         contentType,
       });
