@@ -97,26 +97,43 @@ function extractFromTruncatedJSON(str: string): {
   return null;
 }
 
-const SYSTEM_PROMPT = `你是一位专业的文化历史文献实体识别专家。请严格遵循以下标注规范，从给定文本中提取实体、关系和关键信息。
+const ALL_ENTITY_TYPES = [
+  { type: "人物", desc: "历史人物、作者、学者、官员、名人等" },
+  { type: "地点", desc: "古地名、现代地名、府、州、县、街巷、景观名称等" },
+  { type: "机构", desc: "宗族、书院、学堂、宗祠、寺庙、藏书楼及其他建筑设施" },
+  { type: "时间", desc: "朝代、年号、历史时期、日期等" },
+  { type: "文化", desc: "民俗文化、节庆文化、非遗项目、文学艺术、信仰文化、海丝文化等" },
+  { type: "事件", desc: "历史事件、祭祀活动、节庆活动、文化活动等" },
+  { type: "建筑", desc: "城楼、书院、祠堂、戏台、园林景观、桥梁等设施" },
+] as const;
+
+function buildSystemPrompt(entityTypes?: string[]): string {
+  // Filter entity types based on selection; default to all if not provided
+  const selectedTypes = entityTypes && entityTypes.length > 0
+    ? ALL_ENTITY_TYPES.filter(t => entityTypes.includes(t.type))
+    : ALL_ENTITY_TYPES;
+
+  const entityTypeSection = selectedTypes
+    .map(t => `| ${t.type} | ${t.desc} |`)
+    .join("\n");
+
+  const typeNames = selectedTypes.map(t => t.type);
+
+  return `你是一位专业的文化历史文献实体识别专家。请严格遵循以下标注规范，从给定文本中提取实体、关系和关键信息。
 
 ## 核心要求
 - **穷尽提取**：必须提取文本中出现的所有实体、关系和摘要，不得遗漏。宁可多标，不可漏标。
+- **仅提取指定类型**：只提取以下列出的实体类型（${typeNames.join("、")}），不要提取其他类型的实体。
 - **完整输出**：务必输出完整的JSON，包含entities、relations、summaries三个字段，不可在输出中途截断。
 - **紧凑格式**：每个实体和关系用一行表示，不要添加多余的空格和换行，以节省输出长度。
 
 ## 实体类别
 | 实体类型 | 说明 |
 | --- | --- |
-| 人物 | 历史人物、作者、学者、官员、名人等 |
-| 地点 | 古地名、现代地名、府、州、县、街巷、景观名称等 |
-| 机构 | 宗族、书院、学堂、宗祠、寺庙、藏书楼及其他建筑设施 |
-| 时间 | 朝代、年号、历史时期、日期等 |
-| 文化 | 民俗文化、节庆文化、非遗项目、文学艺术、信仰文化、海丝文化等 |
-| 事件 | 历史事件、祭祀活动、节庆活动、文化活动等 |
-| 建筑 | 城楼、书院、祠堂、戏台、园林景观、桥梁等设施 |
+${entityTypeSection}
 
 ## 关系类型
-采用"主体 → 关系 → 客体"的形式标注。常见关系：
+采用"主体 → 关系 → 客体"的形式标注。仅标注与上述指定实体类型相关的关系。常见关系：
 - 地点: 包含/属于, 位于
 - 人物: 出生于, 活动于, 任职, 创建/修建, 参与, 信仰, 纪念
 - 机构: 位于, 举办, 管理
@@ -139,10 +156,11 @@ const SYSTEM_PROMPT = `你是一位专业的文化历史文献实体识别专家
 注意：关键信息(summaries)应按**文本的逻辑段落**分组，每个逻辑段落独立生成一条摘要和对应的语义标签。长文本中通常有多个自然段落或主题，请一一提取：
 
 {"entities":[{"name":"实体名","type":"类型"}],"relations":[{"subject":"主体","relation":"关系","object":"客体"}],"summaries":[{"summary":"不超过50字的段落摘要","tags":["标签1","标签2"]}]}`;
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const { text } = await request.json();
+    const { text, entityTypes } = await request.json();
 
     if (!text || typeof text !== "string" || text.trim().length === 0) {
       return new Response(
@@ -162,10 +180,11 @@ export async function POST(request: NextRequest) {
     const config = new Config();
     const client = new LLMClient(config, customHeaders);
 
+    const systemPrompt = buildSystemPrompt(entityTypes);
     const messages = [
       {
         role: "system" as const,
-        content: SYSTEM_PROMPT,
+        content: systemPrompt,
       },
       {
         role: "user" as const,

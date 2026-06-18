@@ -244,6 +244,9 @@ export default function EntityRecognitionPage() {
   const [batchFiles, setBatchFiles] = useState<BatchFile[]>([]);
   const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
   const [isBatchMode, setIsBatchMode] = useState(false);
+  const [enabledEntityTypes, setEnabledEntityTypes] = useState<Set<string>>(
+    new Set(entityTypeOrder)
+  );
 
   const getTextToAnalyze = useCallback(() => {
     if (inputMode === "text") return inputText;
@@ -393,11 +396,12 @@ export default function EntityRecognitionPage() {
   }, []);
 
   // Analyze a single chunk
-  const analyzeChunk = useCallback(async (text: string): Promise<ResultData> => {
+  const analyzeChunk = useCallback(async (text: string, entityTypes?: Set<string>): Promise<ResultData> => {
+    const types = entityTypes || enabledEntityTypes;
     const response = await fetch("/api/extract-entities", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, entityTypes: Array.from(types) }),
     });
 
     if (!response.ok) {
@@ -494,7 +498,7 @@ export default function EntityRecognitionPage() {
       ));
 
       try {
-        const chunkResult = await analyzeChunk(chunk);
+        const chunkResult = await analyzeChunk(chunk, enabledEntityTypes);
         
         if (!fileResults.has(fileId)) {
           fileResults.set(fileId, []);
@@ -529,7 +533,7 @@ export default function EntityRecognitionPage() {
 
     setIsAnalyzing(false);
     setRawOutput("");
-  }, [batchFiles, analyzeChunk]);
+  }, [batchFiles, analyzeChunk, enabledEntityTypes]);
 
   // Analyze single text
   const handleAnalyze = useCallback(async () => {
@@ -559,7 +563,7 @@ export default function EntityRecognitionPage() {
     setResult(null);
 
     try {
-      const finalResult = await analyzeChunk(text);
+      const finalResult = await analyzeChunk(text, enabledEntityTypes);
       setResult(finalResult);
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -568,7 +572,7 @@ export default function EntityRecognitionPage() {
     } finally {
       setIsAnalyzing(false);
     }
-  }, [isBatchMode, handleBatchAnalyze, getTextToAnalyze, analyzeChunk]);
+  }, [isBatchMode, handleBatchAnalyze, getTextToAnalyze, analyzeChunk, enabledEntityTypes]);
 
   // Export results
   const exportResult = useCallback((res: ResultData | null, raw: string) => {
@@ -784,6 +788,60 @@ export default function EntityRecognitionPage() {
                   </div>
                 )}
 
+                {/* Entity Type Selection */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
+                      识别类型
+                    </span>
+                    <button
+                      type="button"
+                      className="text-xs cursor-pointer hover:underline"
+                      style={{ color: "#8B7355" }}
+                      onClick={() => {
+                        if (enabledEntityTypes.size === entityTypeOrder.length) {
+                          setEnabledEntityTypes(new Set<string>());
+                        } else {
+                          setEnabledEntityTypes(new Set(entityTypeOrder));
+                        }
+                      }}
+                    >
+                      {enabledEntityTypes.size === entityTypeOrder.length ? "全不选" : "全选"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {entityTypeOrder.map((type) => {
+                      const isEnabled = enabledEntityTypes.has(type);
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => {
+                            setEnabledEntityTypes(prev => {
+                              const next = new Set(prev);
+                              if (next.has(type)) {
+                                next.delete(type);
+                              } else {
+                                next.add(type);
+                              }
+                              return next;
+                            });
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer"
+                          style={{
+                            borderColor: isEnabled ? ENTITY_COLORS_HEX[type] : "#D4C5B0",
+                            backgroundColor: isEnabled ? ENTITY_COLORS[type]?.split(" ")[0] : "transparent",
+                            color: isEnabled ? ENTITY_COLORS[type]?.split(" ")[1] : "#8B7355",
+                            opacity: isEnabled ? 1 : 0.5,
+                          }}
+                        >
+                          {type}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Analyze Button */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs" style={{ color: "#8B7355" }}>
@@ -791,7 +849,7 @@ export default function EntityRecognitionPage() {
                   </span>
                   <Button
                     onClick={handleAnalyze}
-                    disabled={isAnalyzing || totalChars === 0}
+                    disabled={isAnalyzing || totalChars === 0 || enabledEntityTypes.size === 0}
                     className="text-sm font-medium"
                     style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
                   >
@@ -815,7 +873,7 @@ export default function EntityRecognitionPage() {
                 <details className="text-xs" style={{ color: "#8B7355" }}>
                   <summary className="cursor-pointer font-medium">查看标注规则摘要</summary>
                   <div className="mt-2 space-y-1 pl-2 border-l-2" style={{ borderColor: "#C9A87C" }}>
-                    <p><strong>实体类型：</strong>人物、地点、机构、时间、文化、事件、建筑</p>
+                    <p><strong>实体类型：</strong>{Array.from(enabledEntityTypes).join("、") || "未选择"}</p>
                     <p><strong>标注原则：</strong>最小标注、完整名称、唯一标注、客观标注</p>
                     <p><strong>语义标签：</strong>历史沿革、人物事迹、教育文化、建筑园林等</p>
                   </div>
@@ -893,7 +951,9 @@ export default function EntityRecognitionPage() {
                 {/* Entities */}
                 {result.entities && result.entities.length > 0 && (
                   <div className="space-y-3">
-                    {entityTypeOrder.map((type) => {
+                    {entityTypeOrder
+                      .filter((type) => enabledEntityTypes.has(type))
+                      .map((type) => {
                       const entitiesOfType = result.entities!.filter((e) => e.type === type);
                       if (entitiesOfType.length === 0) return null;
                       return (
