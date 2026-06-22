@@ -19,6 +19,9 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
+  Pencil,
+  Plus,
+  Check,
 } from "lucide-react";
 
 // Entity type order and colors
@@ -80,6 +83,21 @@ interface BatchFile {
 }
 
 const CHUNK_SIZE = 50000; // Split large files into 50k char chunks
+
+// Module toggle definition
+interface EnabledModules {
+  entities: boolean;
+  relations: boolean;
+  summaries: boolean;
+  tags: boolean;
+}
+const DEFAULT_MODULES: EnabledModules = { entities: true, relations: true, summaries: true, tags: true };
+const MODULE_LABELS: Record<keyof EnabledModules, string> = {
+  entities: "识别类型",
+  relations: "关系抽取",
+  summaries: "摘要",
+  tags: "语义标签",
+};
 
 // Split text into chunks
 function splitIntoChunks(text: string, maxChunkSize: number): string[] {
@@ -247,6 +265,12 @@ export default function EntityRecognitionPage() {
   const [enabledEntityTypes, setEnabledEntityTypes] = useState<Set<string>>(
     new Set(entityTypeOrder)
   );
+  const [enabledModules, setEnabledModules] = useState<EnabledModules>({ ...DEFAULT_MODULES });
+  // Editing state
+  const [editingEntity, setEditingEntity] = useState<{ index: number; field: "name" | "type"; value: string } | null>(null);
+  const [editingRelation, setEditingRelation] = useState<{ index: number; field: "subject" | "relation" | "object"; value: string } | null>(null);
+  const [editingSummary, setEditingSummary] = useState<{ index: number; value: string } | null>(null);
+  const [editingTag, setEditingTag] = useState<{ summaryIndex: number; tagIndex: number; value: string } | null>(null);
 
   const getTextToAnalyze = useCallback(() => {
     if (inputMode === "text") return inputText;
@@ -396,12 +420,13 @@ export default function EntityRecognitionPage() {
   }, []);
 
   // Analyze a single chunk
-  const analyzeChunk = useCallback(async (text: string, entityTypes?: Set<string>): Promise<ResultData> => {
+  const analyzeChunk = useCallback(async (text: string, entityTypes?: Set<string>, modules?: EnabledModules): Promise<ResultData> => {
     const types = entityTypes || enabledEntityTypes;
+    const mods = modules || enabledModules;
     const response = await fetch("/api/extract-entities", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, entityTypes: Array.from(types) }),
+      body: JSON.stringify({ text, entityTypes: Array.from(types), enabledModules: mods }),
     });
 
     if (!response.ok) {
@@ -498,7 +523,7 @@ export default function EntityRecognitionPage() {
       ));
 
       try {
-        const chunkResult = await analyzeChunk(chunk, enabledEntityTypes);
+        const chunkResult = await analyzeChunk(chunk, enabledEntityTypes, enabledModules);
         
         if (!fileResults.has(fileId)) {
           fileResults.set(fileId, []);
@@ -533,7 +558,7 @@ export default function EntityRecognitionPage() {
 
     setIsAnalyzing(false);
     setRawOutput("");
-  }, [batchFiles, analyzeChunk, enabledEntityTypes]);
+  }, [batchFiles, analyzeChunk, enabledEntityTypes, enabledModules]);
 
   // Analyze single text
   const handleAnalyze = useCallback(async () => {
@@ -563,7 +588,7 @@ export default function EntityRecognitionPage() {
     setResult(null);
 
     try {
-      const finalResult = await analyzeChunk(text, enabledEntityTypes);
+      const finalResult = await analyzeChunk(text, enabledEntityTypes, enabledModules);
       setResult(finalResult);
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -572,7 +597,102 @@ export default function EntityRecognitionPage() {
     } finally {
       setIsAnalyzing(false);
     }
-  }, [isBatchMode, handleBatchAnalyze, getTextToAnalyze, analyzeChunk, enabledEntityTypes]);
+  }, [isBatchMode, handleBatchAnalyze, getTextToAnalyze, analyzeChunk, enabledEntityTypes, enabledModules]);
+
+  // Result editing helpers
+  const updateResult = useCallback((updater: (prev: ResultData) => ResultData) => {
+    setResult(prev => prev ? updater(prev) : prev);
+  }, []);
+
+  const deleteEntity = useCallback((index: number) => {
+    updateResult(prev => ({
+      ...prev,
+      entities: prev.entities?.filter((_, i) => i !== index),
+    }));
+  }, [updateResult]);
+
+  const updateEntity = useCallback((index: number, field: "name" | "type", value: string) => {
+    updateResult(prev => ({
+      ...prev,
+      entities: prev.entities?.map((e, i) => i === index ? { ...e, [field]: value } : e),
+    }));
+  }, [updateResult]);
+
+  const addEntity = useCallback((type: string) => {
+    updateResult(prev => ({
+      ...prev,
+      entities: [...(prev.entities || []), { name: "新实体", type }],
+    }));
+  }, [updateResult]);
+
+  const deleteRelation = useCallback((index: number) => {
+    updateResult(prev => ({
+      ...prev,
+      relations: prev.relations?.filter((_, i) => i !== index),
+    }));
+  }, [updateResult]);
+
+  const updateRelation = useCallback((index: number, field: "subject" | "relation" | "object", value: string) => {
+    updateResult(prev => ({
+      ...prev,
+      relations: prev.relations?.map((r, i) => i === index ? { ...r, [field]: value } : r),
+    }));
+  }, [updateResult]);
+
+  const addRelation = useCallback(() => {
+    updateResult(prev => ({
+      ...prev,
+      relations: [...(prev.relations || []), { subject: "主体", relation: "关系", object: "客体" }],
+    }));
+  }, [updateResult]);
+
+  const deleteSummary = useCallback((index: number) => {
+    updateResult(prev => ({
+      ...prev,
+      summaries: prev.summaries?.filter((_, i) => i !== index),
+    }));
+  }, [updateResult]);
+
+  const updateSummary = useCallback((index: number, value: string) => {
+    updateResult(prev => ({
+      ...prev,
+      summaries: prev.summaries?.map((s, i) => i === index ? { ...s, summary: value } : s),
+    }));
+  }, [updateResult]);
+
+  const addSummary = useCallback(() => {
+    updateResult(prev => ({
+      ...prev,
+      summaries: [...(prev.summaries || []), { summary: "新摘要", tags: [] }],
+    }));
+  }, [updateResult]);
+
+  const deleteTag = useCallback((summaryIndex: number, tagIndex: number) => {
+    updateResult(prev => ({
+      ...prev,
+      summaries: prev.summaries?.map((s, i) =>
+        i === summaryIndex ? { ...s, tags: s.tags.filter((_, j) => j !== tagIndex) } : s
+      ),
+    }));
+  }, [updateResult]);
+
+  const updateTag = useCallback((summaryIndex: number, tagIndex: number, value: string) => {
+    updateResult(prev => ({
+      ...prev,
+      summaries: prev.summaries?.map((s, i) =>
+        i === summaryIndex ? { ...s, tags: s.tags.map((t, j) => j === tagIndex ? value : t) } : s
+      ),
+    }));
+  }, [updateResult]);
+
+  const addTag = useCallback((summaryIndex: number) => {
+    updateResult(prev => ({
+      ...prev,
+      summaries: prev.summaries?.map((s, i) =>
+        i === summaryIndex ? { ...s, tags: [...s.tags, "新标签"] } : s
+      ),
+    }));
+  }, [updateResult]);
 
   // Export results
   const exportResult = useCallback((res: ResultData | null, raw: string) => {
@@ -788,58 +908,88 @@ export default function EntityRecognitionPage() {
                   </div>
                 )}
 
-                {/* Entity Type Selection */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
-                      识别类型
-                    </span>
-                    <button
-                      type="button"
-                      className="text-xs cursor-pointer hover:underline"
-                      style={{ color: "#8B7355" }}
-                      onClick={() => {
-                        if (enabledEntityTypes.size === entityTypeOrder.length) {
-                          setEnabledEntityTypes(new Set<string>());
-                        } else {
-                          setEnabledEntityTypes(new Set(entityTypeOrder));
-                        }
-                      }}
-                    >
-                      {enabledEntityTypes.size === entityTypeOrder.length ? "全不选" : "全选"}
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {entityTypeOrder.map((type) => {
-                      const isEnabled = enabledEntityTypes.has(type);
-                      return (
+                {/* Analysis Module Selection */}
+                <div className="space-y-3">
+                  <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
+                    识别内容
+                  </span>
+                  {(["entities", "relations", "summaries", "tags"] as const).map((mod) => (
+                    <div key={mod} className="space-y-1.5">
+                      <div className="flex items-center justify-between">
                         <button
-                          key={type}
                           type="button"
+                          className="flex items-center gap-2 text-xs cursor-pointer"
                           onClick={() => {
-                            setEnabledEntityTypes(prev => {
-                              const next = new Set(prev);
-                              if (next.has(type)) {
-                                next.delete(type);
-                              } else {
-                                next.add(type);
-                              }
+                            setEnabledModules(prev => {
+                              const next = { ...prev, [mod]: !prev[mod] };
+                              // If entities disabled, also disable entity type selection effect
                               return next;
                             });
                           }}
-                          className="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer"
-                          style={{
-                            borderColor: isEnabled ? ENTITY_COLORS_HEX[type] : "#D4C5B0",
-                            backgroundColor: isEnabled ? ENTITY_COLORS[type]?.split(" ")[0] : "transparent",
-                            color: isEnabled ? ENTITY_COLORS[type]?.split(" ")[1] : "#8B7355",
-                            opacity: isEnabled ? 1 : 0.5,
-                          }}
                         >
-                          {type}
+                          <span
+                            className="w-4 h-4 rounded border flex items-center justify-center transition-all"
+                            style={{
+                              borderColor: enabledModules[mod] ? "#4A3728" : "#D4C5B0",
+                              backgroundColor: enabledModules[mod] ? "#4A3728" : "transparent",
+                            }}
+                          >
+                            {enabledModules[mod] && (
+                              <Check className="w-3 h-3" style={{ color: "#F9F6F0" }} />
+                            )}
+                          </span>
+                          <span style={{ color: enabledModules[mod] ? "#4A3728" : "#8B7355" }}>
+                            {MODULE_LABELS[mod]}
+                          </span>
                         </button>
-                      );
-                    })}
-                  </div>
+                      </div>
+                      {/* Entity type sub-toggles */}
+                      {mod === "entities" && enabledModules.entities && (
+                        <div className="flex flex-wrap gap-1.5 pl-6">
+                          {entityTypeOrder.map((type) => {
+                            const isEnabled = enabledEntityTypes.has(type);
+                            return (
+                              <button
+                                key={type}
+                                type="button"
+                                onClick={() => {
+                                  setEnabledEntityTypes(prev => {
+                                    const next = new Set(prev);
+                                    if (next.has(type)) next.delete(type);
+                                    else next.add(type);
+                                    return next;
+                                  });
+                                }}
+                                className="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer"
+                                style={{
+                                  borderColor: isEnabled ? ENTITY_COLORS_HEX[type] : "#D4C5B0",
+                                  backgroundColor: isEnabled ? ENTITY_COLORS[type]?.split(" ")[0] : "transparent",
+                                  color: isEnabled ? ENTITY_COLORS[type]?.split(" ")[1] : "#8B7355",
+                                  opacity: isEnabled ? 1 : 0.5,
+                                }}
+                              >
+                                {type}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            className="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer"
+                            style={{ borderColor: "#D4C5B0", color: "#8B7355" }}
+                            onClick={() => {
+                              if (enabledEntityTypes.size === entityTypeOrder.length) {
+                                setEnabledEntityTypes(new Set<string>());
+                              } else {
+                                setEnabledEntityTypes(new Set(entityTypeOrder));
+                              }
+                            }}
+                          >
+                            {enabledEntityTypes.size === entityTypeOrder.length ? "全不选" : "全选"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
 
                 {/* Analyze Button */}
@@ -849,7 +999,7 @@ export default function EntityRecognitionPage() {
                   </span>
                   <Button
                     onClick={handleAnalyze}
-                    disabled={isAnalyzing || totalChars === 0 || enabledEntityTypes.size === 0}
+                    disabled={isAnalyzing || totalChars === 0 || (!enabledModules.entities && !enabledModules.relations && !enabledModules.summaries)}
                     className="text-sm font-medium"
                     style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
                   >
@@ -949,7 +1099,7 @@ export default function EntityRecognitionPage() {
             {result && !isAnalyzing && (
               <>
                 {/* Entities */}
-                {result.entities && result.entities.length > 0 && (
+                {enabledModules.entities && result.entities && result.entities.length > 0 && (
                   <div className="space-y-3">
                     {entityTypeOrder
                       .filter((type) => enabledEntityTypes.has(type))
@@ -970,24 +1120,54 @@ export default function EntityRecognitionPage() {
                               <span className="text-xs ml-auto" style={{ color: "#8B7355" }}>
                                 {entitiesOfType.length} 个
                               </span>
+                              <button
+                                type="button"
+                                className="p-1 rounded hover:bg-gray-100 transition-colors"
+                                onClick={() => addEntity(type)}
+                                title="添加实体"
+                              >
+                                <Plus className="w-3.5 h-3.5" style={{ color: "#8B7355" }} />
+                              </button>
                             </div>
                           </CardHeader>
                           <CardContent className="pb-3">
                             <div className="flex flex-wrap gap-1.5">
-                              {entitiesOfType.map((e, i) => (
-                                <Badge
-                                  key={i}
-                                  variant="outline"
-                                  className="text-xs px-2 py-0.5 hover:bg-opacity-10"
-                                  style={{
-                                    borderColor: ENTITY_COLORS[type]?.split(" ")[2] || "#D4C5B0",
-                                    color: ENTITY_COLORS[type]?.split(" ")[1] || "#4A3728",
-                                    backgroundColor: ENTITY_COLORS[type]?.split(" ")[0] || "transparent",
-                                  }}
-                                >
-                                  {e.name}
-                                </Badge>
-                              ))}
+                              {entitiesOfType.map((e) => {
+                                const globalIdx = result.entities!.indexOf(e);
+                                return (
+                                  <div key={globalIdx} className="group relative inline-flex items-center">
+                                    <Badge
+                                      variant="outline"
+                                      className="text-xs px-2 py-0.5 cursor-pointer hover:bg-opacity-20 transition-all"
+                                      style={{
+                                        borderColor: ENTITY_COLORS[type]?.split(" ")[2] || "#D4C5B0",
+                                        color: ENTITY_COLORS[type]?.split(" ")[1] || "#4A3728",
+                                        backgroundColor: ENTITY_COLORS[type]?.split(" ")[0] || "transparent",
+                                      }}
+                                      contentEditable
+                                      suppressContentEditableWarning
+                                      onBlur={(ev) => {
+                                        const newName = ev.currentTarget.textContent?.trim();
+                                        if (newName && newName !== e.name) {
+                                          updateEntity(globalIdx, "name", newName);
+                                        }
+                                      }}
+                                      onKeyDown={(ev) => {
+                                        if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); }
+                                      }}
+                                    >
+                                      {e.name}
+                                    </Badge>
+                                    <button
+                                      type="button"
+                                      className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-400 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                      onClick={() => deleteEntity(globalIdx)}
+                                    >
+                                      <X className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </CardContent>
                         </Card>
@@ -997,39 +1177,83 @@ export default function EntityRecognitionPage() {
                 )}
 
                 {/* Relations */}
-                {result.relations && result.relations.length > 0 && (
+                {enabledModules.relations && result.relations && result.relations.length > 0 && (
                   <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                     <CardHeader className="pb-1 pt-3">
-                      <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
-                        关系抽取
-                        <span className="text-xs ml-2" style={{ color: "#8B7355" }}>
-                          ({result.relations.length})
-                        </span>
-                      </CardTitle>
+                      <div className="flex items-center gap-2">
+                        <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                          关系抽取
+                          <span className="text-xs ml-2" style={{ color: "#8B7355" }}>
+                            ({result.relations.length})
+                          </span>
+                        </CardTitle>
+                        <button
+                          type="button"
+                          className="ml-auto p-1 rounded hover:bg-gray-100 transition-colors"
+                          onClick={addRelation}
+                          title="添加关系"
+                        >
+                          <Plus className="w-3.5 h-3.5" style={{ color: "#8B7355" }} />
+                        </button>
+                      </div>
                     </CardHeader>
                     <CardContent className="pb-3">
                       <div className="space-y-2 max-h-[240px] overflow-y-auto pr-1">
                         {result.relations.map((rel, i) => (
                           <div
                             key={i}
-                            className="flex items-center justify-between text-xs p-2.5 rounded-lg"
+                            className="group flex items-center justify-between text-xs p-2.5 rounded-lg"
                             style={{ backgroundColor: "#F0EBE0" }}
                           >
                             <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                              <span className="font-medium truncate" style={{ color: "#4A3728" }}>
+                              <span
+                                className="font-medium truncate cursor-text outline-none focus:bg-white/60 focus:rounded px-0.5"
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(ev) => {
+                                  const val = ev.currentTarget.textContent?.trim();
+                                  if (val && val !== rel.subject) updateRelation(i, "subject", val);
+                                }}
+                                onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); } }}
+                              >
                                 {rel.subject}
                               </span>
                               <span className="shrink-0" style={{ color: "#C9A87C" }}>→</span>
                               <Badge
                                 variant="outline"
-                                className="text-xs px-2 py-0.5 shrink-0"
+                                className="text-xs px-2 py-0.5 shrink-0 cursor-text outline-none"
                                 style={{ borderColor: "#C9A87C", color: "#8B7355", backgroundColor: "#F9F6F0" }}
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(ev) => {
+                                  const val = ev.currentTarget.textContent?.trim();
+                                  if (val && val !== rel.relation) updateRelation(i, "relation", val);
+                                }}
+                                onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); } }}
                               >
                                 {rel.relation}
                               </Badge>
                               <span className="shrink-0" style={{ color: "#C9A87C" }}>→</span>
-                              <span className="truncate" style={{ color: "#4A3728" }}>{rel.object}</span>
+                              <span
+                                className="truncate cursor-text outline-none focus:bg-white/60 focus:rounded px-0.5"
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(ev) => {
+                                  const val = ev.currentTarget.textContent?.trim();
+                                  if (val && val !== rel.object) updateRelation(i, "object", val);
+                                }}
+                                onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); } }}
+                              >
+                                {rel.object}
+                              </span>
                             </div>
+                            <button
+                              type="button"
+                              className="ml-2 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity text-red-400 hover:text-red-600"
+                              onClick={() => deleteRelation(i)}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         ))}
                       </div>
@@ -1038,21 +1262,31 @@ export default function EntityRecognitionPage() {
                 )}
 
                 {/* Summaries */}
-                {result.summaries && result.summaries.length > 0 && (
+                {enabledModules.summaries && result.summaries && result.summaries.length > 0 && (
                   <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0" }}>
                     <CardHeader className="pb-1 pt-3">
-                      <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
-                        关键信息
-                        <span className="text-xs ml-2" style={{ color: "#8B7355" }}>
-                          ({result.summaries.length} 段)
-                        </span>
-                      </CardTitle>
+                      <div className="flex items-center gap-2">
+                        <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                          摘要
+                          <span className="text-xs ml-2" style={{ color: "#8B7355" }}>
+                            ({result.summaries.length} 段)
+                          </span>
+                        </CardTitle>
+                        <button
+                          type="button"
+                          className="ml-auto p-1 rounded hover:bg-gray-100 transition-colors"
+                          onClick={addSummary}
+                          title="添加摘要"
+                        >
+                          <Plus className="w-3.5 h-3.5" style={{ color: "#8B7355" }} />
+                        </button>
+                      </div>
                     </CardHeader>
                     <CardContent className="pb-3 space-y-2">
                       {result.summaries.map((s, i) => (
                         <div
                           key={i}
-                          className="p-3 rounded-lg space-y-2"
+                          className="group p-3 rounded-lg space-y-2"
                           style={{ backgroundColor: "#F0EBE0" }}
                         >
                           <div className="flex items-start gap-2">
@@ -1062,26 +1296,65 @@ export default function EntityRecognitionPage() {
                             >
                               {i + 1}
                             </span>
-                            <p className="text-sm leading-relaxed" style={{ color: "#2C2416" }}>
+                            <p
+                              className="text-sm leading-relaxed flex-1 cursor-text outline-none focus:bg-white/60 focus:rounded p-0.5"
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(ev) => {
+                                const val = ev.currentTarget.textContent?.trim();
+                                if (val && val !== s.summary) updateSummary(i, val);
+                              }}
+                            >
                               {s.summary}
                             </p>
+                            <button
+                              type="button"
+                              className="p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity text-red-400 hover:text-red-600 shrink-0"
+                              onClick={() => deleteSummary(i)}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
-                          {s.tags && s.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pl-8">
+                          {/* Tags */}
+                          {enabledModules.tags && s.tags && s.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pl-8 items-center">
                               {s.tags.map((tag, j) => (
-                                <Badge
-                                  key={j}
-                                  variant="outline"
-                                  className="text-xs px-2 py-0.5"
-                                  style={{
-                                    borderColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[2],
-                                    color: TAG_COLORS[j % TAG_COLORS.length].split(" ")[1],
-                                    backgroundColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[0],
-                                  }}
-                                >
-                                  {tag}
-                                </Badge>
+                                <div key={j} className="group/tag relative inline-flex items-center">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-xs px-2 py-0.5 cursor-text outline-none"
+                                    style={{
+                                      borderColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[2],
+                                      color: TAG_COLORS[j % TAG_COLORS.length].split(" ")[1],
+                                      backgroundColor: TAG_COLORS[j % TAG_COLORS.length].split(" ")[0],
+                                    }}
+                                    contentEditable
+                                    suppressContentEditableWarning
+                                    onBlur={(ev) => {
+                                      const val = ev.currentTarget.textContent?.trim();
+                                      if (val && val !== tag) updateTag(i, j, val);
+                                    }}
+                                    onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); } }}
+                                  >
+                                    {tag}
+                                  </Badge>
+                                  <button
+                                    type="button"
+                                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-400 text-white flex items-center justify-center opacity-0 group-hover/tag:opacity-100 transition-opacity"
+                                    onClick={() => deleteTag(i, j)}
+                                  >
+                                    <X className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
                               ))}
+                              <button
+                                type="button"
+                                className="text-xs px-1.5 py-0.5 rounded border border-dashed transition-colors"
+                                style={{ borderColor: "#D4C5B0", color: "#8B7355" }}
+                                onClick={() => addTag(i)}
+                              >
+                                + 标签
+                              </button>
                             </div>
                           )}
                         </div>

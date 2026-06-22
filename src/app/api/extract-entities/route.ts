@@ -107,7 +107,8 @@ const ALL_ENTITY_TYPES = [
   { type: "建筑", desc: "城楼、书院、祠堂、戏台、园林景观、桥梁等设施" },
 ] as const;
 
-function buildSystemPrompt(entityTypes?: string[]): string {
+function buildSystemPrompt(entityTypes?: string[], enabledModules?: { entities?: boolean; relations?: boolean; summaries?: boolean; tags?: boolean }): string {
+  const modules = enabledModules || { entities: true, relations: true, summaries: true, tags: true };
   // Filter entity types based on selection; default to all if not provided
   const selectedTypes = entityTypes && entityTypes.length > 0
     ? ALL_ENTITY_TYPES.filter(t => entityTypes.includes(t.type))
@@ -119,48 +120,95 @@ function buildSystemPrompt(entityTypes?: string[]): string {
 
   const typeNames = selectedTypes.map(t => t.type);
 
-  return `你是一位专业的文化历史文献实体识别专家。请严格遵循以下标注规范，从给定文本中提取实体、关系和关键信息。
+  // Determine which output fields to include
+  const outputFields: string[] = [];
+  if (modules.entities) outputFields.push("entities");
+  if (modules.relations) outputFields.push("relations");
+  if (modules.summaries) outputFields.push("summaries");
+
+  const outputFormatParts: string[] = [];
+  if (modules.entities) {
+    outputFormatParts.push('"entities":[{"name":"实体名","type":"类型"}]');
+  }
+  if (modules.relations) {
+    outputFormatParts.push('"relations":[{"subject":"主体","relation":"关系","object":"客体"}]');
+  }
+  if (modules.summaries) {
+    if (modules.tags) {
+      outputFormatParts.push('"summaries":[{"summary":"不超过50字的段落摘要","tags":["标签1","标签2"]}]');
+    } else {
+      outputFormatParts.push('"summaries":[{"summary":"不超过50字的段落摘要"}]');
+    }
+  }
+
+  const coreRequirements = [
+    "- **穷尽提取**：必须提取文本中出现的所有相关内容，不得遗漏。宁可多标，不可漏标。",
+    "- **仅提取指定类型**：只提取指定类型的实体，不要提取其他类型的实体。",
+    "- **完整输出**：务必输出完整的JSON，不可在输出中途截断。",
+    "- **紧凑格式**：每条记录用一行表示，不要添加多余的空格和换行，以节省输出长度。",
+  ];
+
+  let prompt = `你是一位专业的文化历史文献实体识别专家。请严格遵循以下标注规范，从给定文本中提取信息。
 
 ## 核心要求
-- **穷尽提取**：必须提取文本中出现的所有实体、关系和摘要，不得遗漏。宁可多标，不可漏标。
-- **仅提取指定类型**：只提取以下列出的实体类型（${typeNames.join("、")}），不要提取其他类型的实体。
-- **完整输出**：务必输出完整的JSON，包含entities、relations、summaries三个字段，不可在输出中途截断。
-- **紧凑格式**：每个实体和关系用一行表示，不要添加多余的空格和换行，以节省输出长度。
+${coreRequirements.join("\n")}
+
+## 输出字段
+请仅输出以下字段：${outputFields.join("、")}。不要输出其他字段。`;
+
+  if (modules.entities) {
+    prompt += `
 
 ## 实体类别
 | 实体类型 | 说明 |
 | --- | --- |
 ${entityTypeSection}
 
+## 标注原则
+- 最小标注原则：仅标注具有完整意义的最小实体单元
+- 完整标注原则：优先标注完整名称（如"宁波府"而非"宁波"）
+- 唯一标注原则：同一实体保持统一标注方式
+- 客观标注原则：仅依据文本内容标注，不进行主观推断`;
+  }
+
+  if (modules.relations) {
+    prompt += `
+
 ## 关系类型
-采用"主体 → 关系 → 客体"的形式标注。仅标注与上述指定实体类型相关的关系。常见关系：
+采用"主体 → 关系 → 客体"的形式标注。常见关系：
 - 地点: 包含/属于, 位于
 - 人物: 出生于, 活动于, 任职, 创建/修建, 参与, 信仰, 纪念
 - 机构: 位于, 举办, 管理
 - 事件: 发生于, 由, 纪念
 - 建筑: 位于, 修建/创建, 纪念, 属于
-- 文化: 发生于, 由, 纪念
+- 文化: 发生于, 由, 纪念`;
+  }
+
+  if (modules.summaries) {
+    prompt += `
 
 ## 关键信息
-- 摘要：不超过50字，按文本逻辑段落分别提取核心内容，客观陈述，完整语句
-- 语义标签：从以下标签中选择（可多选）：历史沿革、人物事迹、教育文化、建筑园林、文学艺术、戏曲民俗、宗族信仰、城市发展、文化景观、文化基因
+- 摘要：不超过50字，按文本逻辑段落分别提取核心内容，客观陈述，完整语句`;
+    if (modules.tags) {
+      prompt += `
+- 语义标签：从以下标签中选择（可多选）：历史沿革、人物事迹、教育文化、建筑园林、文学艺术、戏曲民俗、宗族信仰、城市发展、文化景观、文化基因`;
+    }
+  }
 
-## 标注原则
-- 最小标注原则：仅标注具有完整意义的最小实体单元
-- 完整标注原则：优先标注完整名称（如"宁波府"而非"宁波"）
-- 唯一标注原则：同一实体保持统一标注方式
-- 客观标注原则：仅依据文本内容标注，不进行主观推断
+  prompt += `
 
 ## 输出格式
 请严格按照以下JSON格式输出，不要包含任何其他文字。
-注意：关键信息(summaries)应按**文本的逻辑段落**分组，每个逻辑段落独立生成一条摘要和对应的语义标签。长文本中通常有多个自然段落或主题，请一一提取：
+${modules.summaries ? "注意：summaries应按文本的逻辑段落分组，每个逻辑段落独立生成一条摘要" + (modules.tags ? "和对应的语义标签" : "") + "。" : ""}
 
-{"entities":[{"name":"实体名","type":"类型"}],"relations":[{"subject":"主体","relation":"关系","object":"客体"}],"summaries":[{"summary":"不超过50字的段落摘要","tags":["标签1","标签2"]}]}`;
+{${outputFormatParts.join(",")}}`;
+
+  return prompt;
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const { text, entityTypes } = await request.json();
+    const { text, entityTypes, enabledModules } = await request.json();
 
     if (!text || typeof text !== "string" || text.trim().length === 0) {
       return new Response(
@@ -180,7 +228,7 @@ export async function POST(request: NextRequest) {
     const config = new Config();
     const client = new LLMClient(config, customHeaders);
 
-    const systemPrompt = buildSystemPrompt(entityTypes);
+    const systemPrompt = buildSystemPrompt(entityTypes, enabledModules);
     const messages = [
       {
         role: "system" as const,
@@ -188,7 +236,7 @@ export async function POST(request: NextRequest) {
       },
       {
         role: "user" as const,
-        content: `请分析以下文本，提取其中的实体、关系和关键信息：\n\n${text}`,
+        content: `请分析以下文本：\n\n${text}`,
       },
     ];
 
