@@ -743,199 +743,201 @@ export default function EntityRecognitionPage() {
           </p>
         </div>
 
-        <div className="grid lg:grid-cols-4 gap-6">
-          {/* Input Panel */}
-          <div className="lg:col-span-1 space-y-4">
-            <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base font-serif" style={{ color: "#4A3728" }}>
-                  输入方式
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {/* Mode Tabs */}
-                <div className="flex gap-1">
-                  {(["text", "url", "file"] as const).map((mode) => (
-                    <Button
-                      key={mode}
-                      variant={inputMode === mode ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setInputMode(mode)}
-                      className="flex-1 text-xs gap-1"
-                      style={{
-                        backgroundColor: inputMode === mode ? "#4A3728" : "transparent",
-                        borderColor: "#D4C5B0",
-                        color: inputMode === mode ? "#F9F6F0" : "#4A3728",
-                      }}
-                    >
-                      {mode === "text" && <FileText className="w-3 h-3" />}
-                      {mode === "url" && <Link2 className="w-3 h-3" />}
-                      {mode === "file" && <Upload className="w-3 h-3" />}
-                      {mode === "text" ? "粘贴文本" : mode === "url" ? "输入链接" : "上传文件"}
-                    </Button>
-                  ))}
-                </div>
+        <div className="flex flex-col lg:flex-row gap-6">
+          {/* Input Panel - sticky on desktop */}
+          <div className="w-full lg:w-80 lg:shrink-0">
+            <div className="lg:sticky lg:top-4 space-y-4">
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base font-serif" style={{ color: "#4A3728" }}>
+                    输入方式
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {/* Mode Tabs */}
+                  <div className="flex gap-1">
+                    {(["text", "url", "file"] as const).map((mode) => (
+                      <Button
+                        key={mode}
+                        variant={inputMode === mode ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setInputMode(mode)}
+                        className="flex-1 text-xs gap-1"
+                        style={{
+                          backgroundColor: inputMode === mode ? "#4A3728" : "transparent",
+                          borderColor: "#D4C5B0",
+                          color: inputMode === mode ? "#F9F6F0" : "#4A3728",
+                        }}
+                      >
+                        {mode === "text" && <FileText className="w-3 h-3" />}
+                        {mode === "url" && <Link2 className="w-3 h-3" />}
+                        {mode === "file" && <Upload className="w-3 h-3" />}
+                        {mode === "text" ? "粘贴文本" : mode === "url" ? "输入链接" : "上传文件"}
+                      </Button>
+                    ))}
+                  </div>
 
-                {/* Text Input */}
-                {inputMode === "text" && (
-                  <Textarea
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    placeholder="粘贴待分析的文本内容..."
-                    className="min-h-[200px] text-sm resize-y"
-                    style={{ backgroundColor: "#F9F6F0", borderColor: "#D4C5B0" }}
-                  />
-                )}
-
-                {/* URL Input */}
-                {inputMode === "url" && (
-                  <div className="flex gap-2">
-                    <Input
-                      value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
-                      placeholder="输入文章链接..."
-                      className="text-sm"
+                  {/* Text Input */}
+                  {inputMode === "text" && (
+                    <Textarea
+                      value={inputText}
+                      onChange={(e) => setInputText(e.target.value)}
+                      placeholder="粘贴待分析的文本内容..."
+                      className="min-h-[160px] text-sm resize-y"
                       style={{ backgroundColor: "#F9F6F0", borderColor: "#D4C5B0" }}
                     />
-                    <Button
-                      onClick={handleFetchUrl}
-                      disabled={isFetchingUrl || !urlInput.trim()}
-                      size="sm"
-                      className="shrink-0"
-                      style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
-                    >
-                      {isFetchingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : "抓取"}
-                    </Button>
-                  </div>
-                )}
+                  )}
 
-                {/* File Upload */}
-                {inputMode === "file" && (
-                  <div
-                    className="border rounded-lg p-4 text-center cursor-pointer hover:border-opacity-80 transition-colors"
-                    style={{ borderColor: "#D4C5B0", backgroundColor: "#F9F6F0" }}
-                    onDrop={handleDrop}
-                    onDragOver={handleDragOver}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      accept=".txt,.pdf,.doc,.docx"
-                      className="hidden"
-                      onChange={handleFileSelect}
-                    />
-                    {isUploading ? (
-                      <Loader2 className="w-6 h-6 mx-auto animate-spin" style={{ color: "#C9A87C" }} />
-                    ) : (
-                      <>
-                        <Upload className="w-6 h-6 mx-auto mb-2" style={{ color: "#C9A87C" }} />
-                        <p className="text-xs" style={{ color: "#4A3728" }}>
-                          点击或拖拽上传文件
-                        </p>
-                        <p className="text-xs mt-1" style={{ color: "#8B7355" }}>
-                          支持 TXT、PDF、DOC、DOCX（可多选）
-                        </p>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Batch Files List */}
-                {batchFiles.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
-                        已上传文件 ({batchFiles.length})
-                      </span>
+                  {/* URL Input */}
+                  {inputMode === "url" && (
+                    <div className="flex gap-2">
+                      <Input
+                        value={urlInput}
+                        onChange={(e) => setUrlInput(e.target.value)}
+                        placeholder="输入文章链接..."
+                        className="text-sm"
+                        style={{ backgroundColor: "#F9F6F0", borderColor: "#D4C5B0" }}
+                      />
                       <Button
-                        variant="ghost"
+                        onClick={handleFetchUrl}
+                        disabled={isFetchingUrl || !urlInput.trim()}
                         size="sm"
-                        onClick={clearAllFiles}
-                        className="text-xs h-auto py-1 px-2"
-                        style={{ color: "#8B7355" }}
+                        className="shrink-0"
+                        style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
                       >
-                        <Trash2 className="w-3 h-3 mr-1" />
-                        清空
+                        {isFetchingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : "抓取"}
                       </Button>
                     </div>
-                    <div className="space-y-1 max-h-[150px] overflow-y-auto">
-                      {batchFiles.map((file) => (
-                        <div
-                          key={file.id}
-                          className="flex items-center gap-2 p-2 rounded text-xs"
-                          style={{ backgroundColor: "#F9F6F0" }}
-                        >
-                          {file.status === "processing" && (
-                            <Loader2 className="w-3 h-3 animate-spin" style={{ color: "#C9A87C" }} />
-                          )}
-                          {file.status === "done" && (
-                            <span className="w-3 h-3 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[10px]">✓</span>
-                          )}
-                          {file.status === "error" && (
-                            <AlertCircle className="w-3 h-3" style={{ color: "#E74C5E" }} />
-                          )}
-                          {file.status === "pending" && (
-                            <FileText className="w-3 h-3" style={{ color: "#8B7355" }} />
-                          )}
-                          <span className="truncate flex-1" style={{ color: "#4A3728" }}>
-                            {file.name}
-                          </span>
-                          <span style={{ color: "#8B7355" }}>
-                            {file.content.length}字
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => removeFile(file.id)}
-                            className="h-auto p-1"
-                            style={{ color: "#8B7355" }}
-                          >
-                            <X className="w-3 h-3" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="text-xs p-2 rounded" style={{ backgroundColor: "#E8DDD0", color: "#4A3728" }}>
-                      总计: {totalChars.toLocaleString()} 字
-                      {totalChars > CHUNK_SIZE && (
-                        <span className="ml-2" style={{ color: "#C9A87C" }}>
-                          (将分 {Math.ceil(totalChars / CHUNK_SIZE)} 段处理)
-                        </span>
+                  )}
+
+                  {/* File Upload */}
+                  {inputMode === "file" && (
+                    <div
+                      className="border rounded-lg p-3 text-center cursor-pointer hover:border-opacity-80 transition-colors"
+                      style={{ borderColor: "#D4C5B0", backgroundColor: "#F9F6F0" }}
+                      onDrop={handleDrop}
+                      onDragOver={handleDragOver}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        accept=".txt,.pdf,.doc,.docx"
+                        className="hidden"
+                        onChange={handleFileSelect}
+                      />
+                      {isUploading ? (
+                        <Loader2 className="w-5 h-5 mx-auto animate-spin" style={{ color: "#C9A87C" }} />
+                      ) : (
+                        <>
+                          <Upload className="w-5 h-5 mx-auto mb-1" style={{ color: "#C9A87C" }} />
+                          <p className="text-xs" style={{ color: "#4A3728" }}>
+                            点击或拖拽上传文件
+                          </p>
+                          <p className="text-xs mt-0.5" style={{ color: "#8B7355" }}>
+                            支持 TXT、PDF、DOC、DOCX（可多选）
+                          </p>
+                        </>
                       )}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Analysis Module Selection */}
-                <div className="space-y-3">
-                  <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
-                    识别内容
-                  </span>
-                  {(["entities", "relations", "summaries", "tags"] as const).map((mod) => (
-                    <div key={mod} className="space-y-1.5">
+                  {/* Batch Files List */}
+                  {batchFiles.length > 0 && (
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium" style={{ color: "#4A3728" }}>
+                          已上传 ({batchFiles.length})
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={clearAllFiles}
+                          className="text-xs h-auto py-0.5 px-1.5"
+                          style={{ color: "#8B7355" }}
+                        >
+                          <Trash2 className="w-3 h-3 mr-1" />
+                          清空
+                        </Button>
+                      </div>
+                      <div className="space-y-1 max-h-[120px] overflow-y-auto">
+                        {batchFiles.map((file) => (
+                          <div
+                            key={file.id}
+                            className="flex items-center gap-1.5 px-2 py-1.5 rounded text-xs"
+                            style={{ backgroundColor: "#F9F6F0" }}
+                          >
+                            {file.status === "processing" && (
+                              <Loader2 className="w-3 h-3 animate-spin shrink-0" style={{ color: "#C9A87C" }} />
+                            )}
+                            {file.status === "done" && (
+                              <span className="w-3 h-3 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[8px] shrink-0">✓</span>
+                            )}
+                            {file.status === "error" && (
+                              <AlertCircle className="w-3 h-3 shrink-0" style={{ color: "#E74C5E" }} />
+                            )}
+                            {file.status === "pending" && (
+                              <FileText className="w-3 h-3 shrink-0" style={{ color: "#8B7355" }} />
+                            )}
+                            <span className="truncate flex-1" style={{ color: "#4A3728" }}>
+                              {file.name}
+                            </span>
+                            <span className="shrink-0" style={{ color: "#8B7355" }}>
+                              {file.content.length}字
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => removeFile(file.id)}
+                              className="h-auto p-0.5 shrink-0"
+                              style={{ color: "#8B7355" }}
+                            >
+                              <X className="w-3 h-3" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="text-xs px-2 py-1 rounded" style={{ backgroundColor: "#E8DDD0", color: "#4A3728" }}>
+                        总计: {totalChars.toLocaleString()} 字
+                        {totalChars > CHUNK_SIZE && (
+                          <span className="ml-1" style={{ color: "#C9A87C" }}>
+                            (分 {Math.ceil(totalChars / CHUNK_SIZE)} 段)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Module Selection Card - separate card for better layout */}
+              <Card className="border shadow-sm" style={{ borderColor: "#E8DDD0", backgroundColor: "#F0EBE0" }}>
+                <CardHeader className="pb-2 pt-3">
+                  <CardTitle className="text-sm font-serif" style={{ color: "#4A3728" }}>
+                    识别内容
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {(["entities", "relations", "summaries", "tags"] as const).map((mod) => (
+                    <div key={mod}>
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          className="flex items-center gap-2 text-xs cursor-pointer"
+                          className="flex items-center gap-1.5 text-xs cursor-pointer"
                           onClick={() => {
-                            setEnabledModules(prev => {
-                              const next = { ...prev, [mod]: !prev[mod] };
-                              // If entities disabled, also disable entity type selection effect
-                              return next;
-                            });
+                            setEnabledModules(prev => ({ ...prev, [mod]: !prev[mod] }));
                           }}
                         >
                           <span
-                            className="w-4 h-4 rounded border flex items-center justify-center transition-all"
+                            className="w-3.5 h-3.5 rounded border flex items-center justify-center transition-all shrink-0"
                             style={{
                               borderColor: enabledModules[mod] ? "#4A3728" : "#D4C5B0",
                               backgroundColor: enabledModules[mod] ? "#4A3728" : "transparent",
                             }}
                           >
                             {enabledModules[mod] && (
-                              <Check className="w-3 h-3" style={{ color: "#F9F6F0" }} />
+                              <Check className="w-2.5 h-2.5" style={{ color: "#F9F6F0" }} />
                             )}
                           </span>
                           <span style={{ color: enabledModules[mod] ? "#4A3728" : "#8B7355" }}>
@@ -945,7 +947,7 @@ export default function EntityRecognitionPage() {
                       </div>
                       {/* Entity type sub-toggles */}
                       {mod === "entities" && enabledModules.entities && (
-                        <div className="flex flex-wrap gap-1.5 pl-6">
+                        <div className="flex flex-wrap gap-1 mt-1.5 ml-5">
                           {entityTypeOrder.map((type) => {
                             const isEnabled = enabledEntityTypes.has(type);
                             return (
@@ -960,7 +962,7 @@ export default function EntityRecognitionPage() {
                                     return next;
                                   });
                                 }}
-                                className="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer"
+                                className="text-[11px] px-2 py-0.5 rounded-full border transition-all cursor-pointer"
                                 style={{
                                   borderColor: isEnabled ? ENTITY_COLORS_HEX[type] : "#D4C5B0",
                                   backgroundColor: isEnabled ? ENTITY_COLORS[type]?.split(" ")[0] : "transparent",
@@ -974,7 +976,7 @@ export default function EntityRecognitionPage() {
                           })}
                           <button
                             type="button"
-                            className="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer"
+                            className="text-[11px] px-2 py-0.5 rounded-full border transition-all cursor-pointer"
                             style={{ borderColor: "#D4C5B0", color: "#8B7355" }}
                             onClick={() => {
                               if (enabledEntityTypes.size === entityTypeOrder.length) {
@@ -990,50 +992,50 @@ export default function EntityRecognitionPage() {
                       )}
                     </div>
                   ))}
-                </div>
 
-                {/* Analyze Button */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs" style={{ color: "#8B7355" }}>
-                    {totalChars.toLocaleString()} 字
-                  </span>
-                  <Button
-                    onClick={handleAnalyze}
-                    disabled={isAnalyzing || totalChars === 0 || (!enabledModules.entities && !enabledModules.relations && !enabledModules.summaries)}
-                    className="text-sm font-medium"
-                    style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
-                  >
-                    {isAnalyzing ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        {batchProgress.total > 1 
-                          ? `处理中 ${batchProgress.current}/${batchProgress.total}`
-                          : "分析中..."}
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="mr-2 h-4 w-4" />
-                        {batchFiles.length > 1 || totalChars > CHUNK_SIZE ? "批量分析" : "开始分析"}
-                      </>
-                    )}
-                  </Button>
-                </div>
-
-                {/* Annotation rules summary */}
-                <details className="text-xs" style={{ color: "#8B7355" }}>
-                  <summary className="cursor-pointer font-medium">查看标注规则摘要</summary>
-                  <div className="mt-2 space-y-1 pl-2 border-l-2" style={{ borderColor: "#C9A87C" }}>
-                    <p><strong>实体类型：</strong>{Array.from(enabledEntityTypes).join("、") || "未选择"}</p>
-                    <p><strong>标注原则：</strong>最小标注、完整名称、唯一标注、客观标注</p>
-                    <p><strong>语义标签：</strong>历史沿革、人物事迹、教育文化、建筑园林等</p>
+                  {/* Analyze Button */}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "#E8DDD0" }}>
+                    <span className="text-xs" style={{ color: "#8B7355" }}>
+                      {totalChars.toLocaleString()} 字
+                    </span>
+                    <Button
+                      onClick={handleAnalyze}
+                      disabled={isAnalyzing || totalChars === 0 || (!enabledModules.entities && !enabledModules.relations && !enabledModules.summaries)}
+                      className="text-sm font-medium"
+                      style={{ backgroundColor: "#4A3728", color: "#F9F6F0" }}
+                    >
+                      {isAnalyzing ? (
+                        <>
+                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                          {batchProgress.total > 1 
+                            ? `${batchProgress.current}/${batchProgress.total}`
+                            : "分析中..."}
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="mr-1.5 h-4 w-4" />
+                          {batchFiles.length > 1 || totalChars > CHUNK_SIZE ? "批量分析" : "开始分析"}
+                        </>
+                      )}
+                    </Button>
                   </div>
-                </details>
-              </CardContent>
-            </Card>
+
+                  {/* Annotation rules summary */}
+                  <details className="text-xs" style={{ color: "#8B7355" }}>
+                    <summary className="cursor-pointer font-medium">查看标注规则摘要</summary>
+                    <div className="mt-1.5 space-y-0.5 pl-2 border-l-2" style={{ borderColor: "#C9A87C" }}>
+                      <p><strong>实体类型：</strong>{Array.from(enabledEntityTypes).join("、") || "未选择"}</p>
+                      <p><strong>标注原则：</strong>最小标注、完整名称、唯一标注、客观标注</p>
+                      <p><strong>语义标签：</strong>历史沿革、人物事迹、教育文化、建筑园林等</p>
+                    </div>
+                  </details>
+                </CardContent>
+              </Card>
+            </div>
           </div>
 
           {/* Result Panel */}
-          <div className="lg:col-span-3 space-y-4">
+          <div className="flex-1 min-w-0 space-y-4">
             {/* Error */}
             {error && (
               <Card className="border-red-200 bg-red-50">
